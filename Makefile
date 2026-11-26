@@ -154,8 +154,8 @@ FED_METIS_LD  += $(shell find $(KMP_BUILD) -name 'libKaMinPar*.a' -o -name 'libk
 endif
 
 # ── Mobile federated layer (model-agnostic, no BLAS needed) ───────────────────
-fed-mobile: $(BIN)/fed_mobile_sim $(BIN)/fed_mobile_server $(BIN)/fed_mobile_client $(BIN)/fed_gcn_baseline $(BIN)/fed_task_test $(BIN)/fed_partition_bench $(BIN)/ogb2tfg
-$(BIN)/fed_mobile_sim $(BIN)/fed_mobile_server $(BIN)/fed_mobile_client $(BIN)/fed_gcn_baseline $(BIN)/fed_task_test $(BIN)/fed_partition_bench: $(BIN)/%: tests/%.cpp $(wildcard include/net/Mobile/*.hpp include/net/Mobile/graph/*.hpp) include/net/Network/io_utils.hpp
+fed-mobile: $(BIN)/fed_mobile_sim $(BIN)/fed_mobile_server $(BIN)/fed_mobile_client $(BIN)/fed_gcn_baseline $(BIN)/fed_task_test $(BIN)/fed_partition_bench $(BIN)/fed_sage_test $(BIN)/ogb2tfg
+$(BIN)/fed_mobile_sim $(BIN)/fed_mobile_server $(BIN)/fed_mobile_client $(BIN)/fed_gcn_baseline $(BIN)/fed_task_test $(BIN)/fed_partition_bench $(BIN)/fed_sage_test: $(BIN)/%: tests/%.cpp $(wildcard include/net/Mobile/*.hpp include/net/Mobile/graph/*.hpp) include/net/Network/io_utils.hpp
 	@mkdir -p $(BIN)
 	@echo "[CXX] $< → $@"
 	$(CXX) $(CXXFLAGS) $(FED_METIS_CXX) -pthread $< -o $@ $(LDFLAGS) $(FED_METIS_LD)
@@ -163,9 +163,10 @@ $(BIN)/ogb2tfg: tools/ogb2tfg.cpp include/net/Mobile/graph/TfgFormat.hpp
 	@mkdir -p $(BIN)
 	$(CXX) -std=c++17 -O2 -Iinclude $< -o $@
 
-fed-mobile-test: $(BIN)/fed_mobile_sim $(BIN)/fed_task_test
+fed-mobile-test: $(BIN)/fed_mobile_sim $(BIN)/fed_task_test $(BIN)/fed_sage_test
 	$(BIN)/fed_mobile_sim
 	$(BIN)/fed_task_test
+	$(BIN)/fed_sage_test
 
 # ── Tests unitaires ───────────────────────────────────────────────────────────
 tests: $(BIN)/basic_tests
@@ -193,6 +194,17 @@ $(BIN)/spmmtest: tests/spmmtest.cpp
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 	@echo "[RUN] $(BIN)/spmmtest"
 # 	$(BIN)/spmmtest
+
+# ── sagetest : GraphSAGE (couche + échantillonneur de voisins) ──────────────────
+tests: $(BIN)/sagetest
+$(BIN)/sagetest: tests/sagetest.cpp
+	@echo "[CXX] $< → $@"
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+	@echo "[RUN] $(BIN)/sagetest"
+
+# Alias courts : `make gcntest` / `make spmmtest` / `make sagetest` (le binaire est dans bin/)
+.PHONY: gcntest spmmtest sagetest
+gcntest spmmtest sagetest: %: $(BIN)/%
 
 # ── coratrain  ───────────────────────────────────────────────────────────
 
@@ -468,7 +480,7 @@ BLAS_STAMP := $(BIN)/.blas_stamp
 $(BLAS_STAMP): FORCE
 	@echo "$(BLAS) $(BLAS_INC) $(OPENBLAS_LIBS) $(OPT)" | cmp -s - $@ || echo "$(BLAS) $(BLAS_INC) $(OPENBLAS_LIBS) $(OPT)" > $@
 FORCE:
-BIN_TARGETS := gpt2 smollm transformer server client basic_tests gcntest spmmtest coratrain contract diff_ops \
+BIN_TARGETS := gpt2 smollm transformer server client basic_tests gcntest spmmtest sagetest coratrain contract diff_ops \
                matrix_tests scope_test support_tests lowprec_tests backprop_test profiler_probe_test \
                profiler_capability_test profiler_workload_test device_benchmark_test hw_fingerprint_test \
                memory_profiler_test algorithm_profiler_test hyperparam_advisor_test \
@@ -573,6 +585,9 @@ help:
 	@echo "  make elementwise-check   Opérations élément par élément : équivalence bit à bit + exp rapide"
 	@echo "  make elementwise-bench   ns/élément des opérations Matrix/Tensor"
 	@echo "  make gcntest        Test du gcn"
+	@echo "  make sagetest       Test de GraphSAGE + échantillonneur de voisins"
+	@echo "  make fed-mobile     Couche fédérée mobile (serveur, client, sim, tests, fed_sage_test)"
+	@echo "  make fed-mobile-test  Lance fed_mobile_sim, fed_task_test et fed_sage_test"
 	@echo "  make datasets       Télécharge cora, citeseer, pubmed (DATASETS=\"cora pubmed\" pour choisir)"
 	@echo "  make gcn-bench      coratrain sur cora/citeseer/pubmed, 5 graines (BENCH_ARGS=\"-p 0\" : sans arrêt anticipé)"
 	@echo "  make blas-check     Quel BLAS est lié ? résultats + GFLOP/s"
