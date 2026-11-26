@@ -30,6 +30,7 @@
 #include "DataStructures/Graph.hpp"
 #include "GraphLoader.hpp"
 #include "Modules/GCNLayer.hpp"
+#include "Modules/SAGELayer.hpp"
 #include "Modules/Optimizer.hpp"
 
 #include <algorithm>
@@ -58,6 +59,42 @@ struct GCN2 {
         std::vector<Tensor_t<float>> p; for (auto& t : l1.parameters()) p.push_back(t); for (auto& t : l2.parameters()) p.push_back(t); return p;
     }
     Tensor_t<float> regularizer(float wd) { return (l1.weight * l1.weight)->sum() * make_tensor<float>(wd / 2); }   // first layer only, as in the paper
+};
+
+// ── GraphSAGE (mean aggregator), 2 layers ------------------------------------------
+// The task hands every model the GCN-normalised adjacency; SAGE derives its own row-mean
+// adjacency from it (self loops dropped: the self term has its own weight matrix) and caches it.
+// opts: hidden=16 dropout=0.5 fanout=0 (0 = all neighbours; >0 = resample <=fanout neighbours per
+// node at each TRAINING forward; evaluation always uses the full neighbourhood).
+// Note: sampled rows keep global node ids (see SAGELayer.hpp), so this reduces aggregation work
+// but not the dense X*W products.
+struct SAGE2 {
+    static const char* name() { return "sage"; }
+    SAGELayer<float> l1, l2; float dropout; size_t fanout;
+    const CSR<float>* cached_for = nullptr; std::shared_ptr<const CSR<float>> mean; std::vector<node_t> all;
+    SAGE2(size_t F, size_t C, const TaskOptions& o, unsigned seed)
+        : l1(F, size_t(o.i("hidden", 16)), o.b("bias", false), seed + 1),
+          l2(size_t(o.i("hidden", 16)), C, o.b("bias", false), seed + 2),
+          dropout(float(o.f("dropout", 0.5))), fanout(size_t(o.i("fanout", 0))) {}
+    std::shared_ptr<const CSR<float>> neighbours(const std::shared_ptr<const CSR<float>>& adj, bool training, std::mt19937& rng) {
+        if (cached_for != adj.get()) {
+            mean = mean_adjacency<float>(*adj); cached_for = adj.get();
+            all.resize(adj->n); for (size_t i = 0; i < all.size(); i++) all[i] = node_t(i);
+        }
+        return (training && fanout > 0) ? sample_neighbors<float>(*mean, all, fanout, rng) : mean;
+    }
+    Tensor_t<float> forward(std::shared_ptr<const CSR<float>> adj, Tensor_t<float> x, bool training, std::mt19937& rng) {
+        auto a = neighbours(adj, training, rng);
+        if (!training) return l2.forward(a, l1.forward(a, x)->relu());
+        auto h = l1.forward(a, x->dropout(dropout, rng))->relu();
+        return l2.forward(a, h->dropout(dropout, rng));
+    }
+    std::vector<Tensor_t<float>> parameters() {
+        std::vector<Tensor_t<float>> p; for (auto& t : l1.parameters()) p.push_back(t); for (auto& t : l2.parameters()) p.push_back(t); return p;
+    }
+    Tensor_t<float> regularizer(float wd) {
+        return ((l1.w_self * l1.w_self)->sum() + (l1.w_neigh * l1.w_neigh)->sum()) * make_tensor<float>(wd / 2);
+    }
 };
 
 // ── helpers ---------------------------------------------------------------------

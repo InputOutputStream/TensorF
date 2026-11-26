@@ -41,16 +41,19 @@ inline void register_builtin_tasks() {
     syn.client = [](const TaskOptions& o) { return std::unique_ptr<ClientTask>(new SyntheticTask(o)); };
     syn.help = "flat-vector averaging (opts: params, train_ms)";
     r.add("synthetic", syn);
-    TaskFactory gcn = graph::node_classifier_factory<graph::GCN2>(
-        "2-layer GCN node classification (opts: data=Datasets/cora hidden=16 lr local_epochs=5 prox_mu; simulation: part parts partition eval_full; "
-        "shards: server shards=1 partitioner=auto|metis|builtin policy=capacity|equal server_eval=1, client source=shard features= classes=)");
-    auto gcn_server = gcn.server;
-    gcn.server = [gcn_server](const TaskOptions& o) {
-        ServerTaskInfo t = gcn_server(o);
-        if (o.b("shards", false)) t.shards = std::make_shared<graph::GraphShardProvider>(o);
-        return t;
+    const char* graph_help = "(opts: data=Datasets/cora hidden=16 lr local_epochs=5 prox_mu; simulation: part parts partition eval_full; "
+        "shards: server shards=1 partitioner=auto|metis|builtin policy=capacity|equal server_eval=1, client source=shard features= classes=)";
+    auto with_shards = [](TaskFactory f) {
+        auto srv = f.server;
+        f.server = [srv](const TaskOptions& o) {
+            ServerTaskInfo t = srv(o);
+            if (o.b("shards", false)) t.shards = std::make_shared<graph::GraphShardProvider>(o);
+            return t;
+        };
+        return f;
     };
-    r.add("gcn", gcn);
+    r.add("gcn",  with_shards(graph::node_classifier_factory<graph::GCN2>(std::string("2-layer GCN node classification ") + graph_help)));
+    r.add("sage", with_shards(graph::node_classifier_factory<graph::SAGE2>(std::string("2-layer GraphSAGE (mean) node classification, extra opt fanout=0|k ") + graph_help)));
 }
 
 }} // namespace tf::fed

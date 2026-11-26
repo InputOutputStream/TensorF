@@ -227,7 +227,7 @@ find_package(Threads REQUIRED)
 target_link_libraries(tensorf_deps INTERFACE Threads::Threads)
 
 set(TENSORF_OUT ${CMAKE_BINARY_DIR}/bin)
-foreach(t blas_check gcntest spmmtest sagetest coratrain basic_tests algorithm_profiler_test memory_profiler_test profiler_memory_test device_benchmark_test profiler_advisor_test hyperparam_advisor_test profiler_memory_nohook_test hw_fingerprint_test profiler_capability_test profiler_probe_test profiler_workload_test fed_mobile_sim fed_mobile_server fed_mobile_client fed_task_test fed_gcn_baseline fed_partition_bench )
+foreach(t blas_check gcntest spmmtest sagetest coratrain basic_tests algorithm_profiler_test memory_profiler_test profiler_memory_test device_benchmark_test profiler_advisor_test hyperparam_advisor_test profiler_memory_nohook_test hw_fingerprint_test profiler_capability_test profiler_probe_test profiler_workload_test fed_mobile_sim fed_mobile_server fed_mobile_client fed_task_test fed_gcn_baseline fed_partition_bench fed_sage_test )
   add_executable(${t} tests/${t}.cpp)
   target_link_libraries(${t} PRIVATE tensorf_deps)
   target_compile_options(${t} PRIVATE -Wall -Wextra -Wno-unused-parameter)

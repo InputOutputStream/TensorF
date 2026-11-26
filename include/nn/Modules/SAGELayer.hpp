@@ -21,10 +21,10 @@
 #include <numeric>
 
 // Raw neighbour structure of g: CSR of g WITHOUT self loops, weights = 1/deg (row mean).
-// fanout == 0 -> keep all neighbours (full-batch SAGE).
+// Works on any CSR (self loops are dropped, remaining neighbours get weight 1/deg), e.g. the
+// GCN-normalised adjacency that Graph::build() produces.
 template <typename T>
-std::shared_ptr<const CSR<T>> mean_adjacency(const Graph<T>& g) {
-    const CSR<T>& a = g.adjacency();
+std::shared_ptr<const CSR<T>> mean_adjacency(const CSR<T>& a) {
     auto m = std::make_shared<CSR<T>>();
     m->n = a.n; m->symmetric = false; m->row_ptr.assign(a.n + 1, 0);
     for (size_t i = 0; i < a.n; i++) {
@@ -36,6 +36,8 @@ std::shared_ptr<const CSR<T>> mean_adjacency(const Graph<T>& g) {
     }
     return m;
 }
+template <typename T>
+std::shared_ptr<const CSR<T>> mean_adjacency(const Graph<T>& g) { return mean_adjacency<T>(g.adjacency()); }
 
 // Uniform sampling WITHOUT replacement of at most `fanout` neighbours for each node in `frontier`.
 // Other rows are empty. Weights are 1/(number sampled) (unbiased estimate of the mean).
