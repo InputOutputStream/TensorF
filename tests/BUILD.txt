@@ -13,3 +13,24 @@ g++ -std=c++20 -O2 -march=native -Wall -Wextra -Wno-unused-parameter \
     -DTENSORF_USE_OPENBLAS \
     mynn.cpp -o mynn \
     -lpthread -lopenblas
+# Mobile-first profiler (run from the complete TensorF repository)
+g++ -std=c++20 -O2 -Wall -Wextra -I. -Iinclude -Iinclude/core -Iinclude/tools \
+    tests/profiler_algorithm_factory_test.cpp -o bin/profiler_algorithm_factory_test -pthread
+./bin/profiler_algorithm_factory_test
+
+# The iOS application target must compile and link:
+# Profiler/platform/ios/IOSCollector.mm
+# The Android host application should compile AndroidTelemetryCollector.kt and
+# bridge its Snapshot into ProfileOptions::android_runtime_collector via JNI.
+g++ -std=c++20 -O2 -Wall -Wextra -I. -Iinclude -Iinclude/core -Iinclude/tools \
+    tests/profiler_memory_runtime_test.cpp -o bin/profiler_memory_runtime_test -pthread
+./bin/profiler_memory_runtime_test
+
+# Additional profiler tests (requires the complete TensorF headers/build environment)
+g++ -std=c++20 -O2 -Wall -Wextra -I. -Iinclude -Iinclude/core -Iinclude/tools \
+    tests/profiler_workload_test.cpp -o bin/profiler_workload_test -pthread
+./bin/profiler_workload_test --quick
+
+g++ -std=c++20 -O2 -Wall -Wextra -I. -Iinclude -Iinclude/core -Iinclude/tools \
+    tests/profiler_android_test.cpp -o bin/profiler_android_test -pthread
+./bin/profiler_android_test

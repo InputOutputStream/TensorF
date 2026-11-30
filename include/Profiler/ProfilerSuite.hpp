@@ -11,55 +11,60 @@
  *                                       runs BEFORE the heavy stages, because they leave freed pages resident
  *   3. capability   CapabilitySuite     roofline-style kernels -> a capability VECTOR, not one score
  *   4. validation   WorkloadProbe       the analytic model vs real Matrix/Tensor ops -> Calibration + honest error
- *   then, per algorithm:
- *   5. advice       Advisor             tunables chosen by the calibrated model, optionally confirmed by a trial
  *
  * Usage:
  *
  *     ProfilerSuite suite;
  *     Profile p = suite.run();                                   // stages 1-4 under one time budget
- *     adv::Advice a = suite.advise(p, my_algorithm, base_config, constraints, {}, trial_fn);
- *     std::string payload = ProfilerSuite::to_json(p, &a);       // one JSON document for the server
+ *     std::string payload = ProfilerSuite::to_json(p);
  *     ProfilerSuite::print_summary(p);
  *
  * Behaviour that matters on a phone:
- *   - The advice's error range is floored at this device's measured run-to-run noise (noise_floor()).
  *   - ONE wall-clock budget for everything. Each stage gets what remains, never more than its own cap, and a
  *     stage that cannot run is recorded as skipped WITH A REASON; nothing disappears silently.
  *   - The thermal guard of the capability suite governs the run: if the device is hot at the start or heats up,
  *     the capability stage stops and every later stage is skipped. A profile of a throttling phone is worse than none.
  *   - The memory stage needs the allocation hook (define TENSORF_MEMTRACK_IMPLEMENT in exactly one translation
- *     unit). Without it the stage is skipped and the advisor keeps the default overhead factor, and says so.
- *   - Nothing here chooses a model size. Advice only searches the tunables an Algorithm declares.
+ *     unit). Without it the stage is skipped and the default overhead factor is retained.
  *
  * Needs the framework on the include path as well (it measures real ops): -Iinclude/core -Iinclude/
  */
 
 #include <chrono>
 #include <ctime>
+#include <cmath>
+#include <exception>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
-#include "Profiler/advice/Advisor.hpp"
 #include "Profiler/capability/CapabilitySuite.hpp"
 #include "Profiler/device/DeviceFingerprint.hpp"
+#include "Profiler/platform/android/AndroidCollector.hpp"
+#include "Profiler/platform/android/AndroidRuntimeTelemetry.hpp"
+#include "Profiler/platform/ios/IOSCollector.hpp"
 #include "Profiler/memory/TensorAccounting.hpp"
+#include "Profiler/memory/MemoryRuntime.hpp"
 #include "Profiler/workload/WorkloadProbe.hpp"
 
-namespace tensorf::prof {
+namespace tensorf::profile {
 
 struct ProfileOptions {
     double total_budget_s      = 60.0;     // everything
-    double capability_budget_s = 20.0;     // cap for stage 2
+    double capability_budget_s = 20.0;     // cap for stage 3
     bool   capability_sustained = false;   // the throttling probe is the longest capability phase; opt in
-    bool   run_probe           = true;     // stage 3
+    bool   run_probe           = true;     // stage 4
     double probe_budget_s      = 25.0;
     double probe_size_scale    = 1.0;
-    bool   measure_memory      = true;     // stage 4 (needs the allocation hook)
+    bool   measure_memory      = true;     // stage 2 (needs the allocation hook)
     double min_stage_s         = 3.0;      // below this much remaining time a stage is skipped, not started
     ThermalLimits thermal      = thermal_limits();   // --max-temp=C etc.; see ProfilerCommon.hpp
     std::string sysroot;                   // "" = this machine; tests point it at a fixture
     bool   verbose             = false;
+    bool   collect_process_pss = true;
+    mem::BudgetPolicy memory_budget_policy;
+    std::function<void(android::RuntimeTelemetry&)> android_runtime_collector; // optional JNI/native host adapter
 };
 
 struct StageRecord {
@@ -71,16 +76,25 @@ struct StageRecord {
 
 struct Profile {
     DeviceFingerprint fp;
+    android::AndroidSystem android; bool have_android = false;
+    android::RuntimeTelemetry android_runtime;
+    android::RuntimeTelemetry android_runtime_end; bool have_android_runtime = false;
+    android::AndroidSystem android_end;
+    ios::IOSSystem apple_end;
+    ios::IOSSystem apple; bool have_ios = false;
     CapabilityVector  cv;           bool have_capability = false;
     wl::ProbeReport   probe;        bool have_probe = false;
     mem::MemoryMeasurement memory;  bool have_memory = false;
-    double mem_overhead_factor = 1.25;     // measured when stage 4 succeeded, else the default
+    mem::MemoryReport memory_runtime; bool have_memory_runtime = false;
+    mem::ProcessMemorySnapshot process_memory_end;
+    mem::LedgerSnapshot ledger_end;
+    double mem_overhead_factor = 1.25;     // measured when stage 2 succeeded, else the default
     bool   mem_factor_measured = false;
     std::vector<StageRecord> stages;
     std::string stopped_reason;
     double total_seconds = 0;
 
-    // The calibration to hand to predict()/advise(), or nullptr when no real measurement backs the model.
+    // Null when no real measurement backs the model.
     const wl::Calibration* calibration() const { return have_probe && probe.usable > 0 ? &probe.calibration : nullptr; }
     const StageRecord* stage(const std::string& name) const {
         for (const auto& s : stages) if (s.name == name) return &s;
@@ -137,6 +151,7 @@ class ProfilerSuite {
 public:
     Profile run(const ProfileOptions& opt = {}) const {
         Profile p;
+        mem::PhaseRecorder phase_recorder;
         Stopwatch total;
         auto remaining = [&] { return opt.total_budget_s - total.elapsed(); };
         auto record = [&](const char* name, const char* status, double secs, const std::string& note) {
@@ -146,9 +161,96 @@ public:
 
         // 1. device (always runs: cheap, and every later stage needs it)
         {
+            auto phase = phase_recorder.phase("device");
             Stopwatch sw;
             p.fp = opt.sysroot.empty() ? detect_device() : detect_device_linux(opt.sysroot);
-            record("device", "ok", sw.elapsed(), p.fp.model_name + " | " + p.fp.microarch);
+            if (p.fp.os == OS::Android) {
+                p.android = android::collect_android(opt.sysroot);
+                p.have_android = p.android.android;
+                if (opt.android_runtime_collector) {
+                    try {
+                        opt.android_runtime_collector(p.android_runtime);
+                        p.have_android_runtime = p.android_runtime.available;
+                        if (!p.have_android_runtime)
+                            p.android.notes.push_back("Android runtime adapter ran but did not provide an available snapshot");
+                    } catch (const std::exception& e) {
+                        p.android.notes.push_back(std::string("Android runtime adapter failed: ") + e.what());
+                    }
+                } else {
+                    p.android.notes.push_back("runtime battery/network/process telemetry requires the host Android JNI adapter");
+                }
+            }
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+            p.fp.os = OS::Apple;
+            p.apple = ios::collect_ios();
+            p.have_ios = p.apple.available;
+            if (p.have_ios) {
+                p.fp.model_name = p.apple.model;
+                p.fp.os_release = p.apple.os_version;
+                p.fp.vendor = Vendor::APPLE;
+#if defined(__aarch64__)
+                p.fp.arch = Arch::ARM64;
+                p.fp.microarch = "Apple Silicon";
+#else
+                p.fp.arch = Arch::X86_64;
+                p.fp.microarch = "iOS Simulator CPU";
+#endif
+                p.fp.clusters.clear();
+                p.fp.logical_cpus = p.apple.logical_cpu_count;
+                p.fp.usable_threads = std::max(1, p.apple.active_cpu_count);
+                p.fp.physical_cores = p.apple.logical_cpu_count; // physical topology is not publicly exposed
+                p.fp.memory.total_bytes = p.apple.physical_memory_bytes;
+                p.fp.memory.available_bytes = p.apple.process_available_bytes;
+                p.fp.memory.safe_budget_bytes = p.apple.process_available_bytes;
+                p.fp.simd.neon = p.apple.neon; p.fp.simd.fp16 = p.apple.fp16;
+                p.fp.simd.dotprod = p.apple.dotprod; p.fp.simd.i8mm = p.apple.i8mm; p.fp.simd.bf16 = p.apple.bf16;
+                int next_cpu = 0;
+                for (size_t index = 0; index < p.apple.core_clusters.size(); ++index) {
+                    const auto& source = p.apple.core_clusters[index];
+                    CoreCluster cluster;
+                    cluster.cls = p.apple.core_clusters.size() == 1 ? CoreClass::UNIFORM :
+                                  (index + 1 == p.apple.core_clusters.size() ? CoreClass::PERFORMANCE : CoreClass::EFFICIENCY);
+                    cluster.physical_cores = source.logical_cores;
+                    cluster.part_name = source.name;
+                    cluster.l1d_bytes = source.l1_data_cache_bytes;
+                    cluster.l2_bytes = source.l2_cache_bytes;
+                    cluster.l3_bytes = p.apple.l3_cache_bytes;
+                    if (source.l1_data_cache_bytes) cluster.caches.push_back({1, "Data", source.l1_data_cache_bytes,
+                        source.cache_line_bytes, source.l1_associativity, {}});
+                    if (source.l2_cache_bytes) cluster.caches.push_back({2, "Unified", source.l2_cache_bytes,
+                        source.cache_line_bytes, 0, {}});
+                    for (int cpu = 0; cpu < source.logical_cores; ++cpu) cluster.cpus.push_back(next_cpu++);
+                    p.fp.clusters.push_back(std::move(cluster));
+                }
+                if (p.fp.clusters.empty()) {
+                    CoreCluster cluster; cluster.physical_cores = p.apple.logical_cpu_count;
+                    cluster.l1d_bytes = p.apple.l1_data_cache_bytes; cluster.l2_bytes = p.apple.l2_cache_bytes;
+                    cluster.l3_bytes = p.apple.l3_cache_bytes;
+                    if (p.apple.l1_data_cache_bytes) cluster.caches.push_back({1, "Data", p.apple.l1_data_cache_bytes, 0, 0, {}});
+                    if (p.apple.l2_cache_bytes) cluster.caches.push_back({2, "Unified", p.apple.l2_cache_bytes, 0, 0, {}});
+                    for (int cpu = 0; cpu < p.apple.logical_cpu_count; ++cpu) cluster.cpus.push_back(cpu);
+                    p.fp.clusters.push_back(std::move(cluster));
+                }
+                StorageDevice storage; storage.name = "iOS application filesystem";
+                storage.size_bytes = p.apple.storage_total_bytes; p.fp.storage.push_back(std::move(storage));
+                if (p.apple.battery_level >= 0.0) {
+                    p.fp.battery.present = true;
+                    p.fp.battery.level_pct = static_cast<int>(std::lround(p.apple.battery_level * 100.0));
+                    p.fp.battery.status = p.apple.battery_state == "charging" ? "Charging" :
+                                          p.apple.battery_state == "full" ? "Full" :
+                                          p.apple.battery_state == "unplugged" ? "Discharging" : "Unknown";
+                }
+                for (const auto& unavailable : p.apple.unavailable_metrics) p.fp.notes.push_back(unavailable);
+            }
+#endif
+            p.memory_runtime.process = mem::read_process_memory(opt.collect_process_pss, opt.sysroot);
+            p.memory_runtime.ledger = mem::MemoryLedger::global().snapshot();
+            p.memory_runtime.budget = mem::plan_budget(p.fp, p.memory_runtime.process, opt.memory_budget_policy,
+                                                       mem::read_memory_psi_avg10(opt.sysroot));
+            p.have_memory_runtime = true;
+            record("device", "ok", sw.elapsed(), p.fp.model_name + " | " + p.fp.microarch +
+                   (p.have_android ? " | Android platform details collected" : "") +
+                   (p.have_ios ? " | iOS platform details collected" : ""));
         }
 
         // 2. memory overhead factor (needs the allocation hook).
@@ -159,14 +261,21 @@ public:
             ThermalProbe tp(opt.sysroot);
             return thermal_verdict(tp.read(), tp.hottest_c(), p.fp.battery.charging(), [&] { SuiteConfig g; g.stop_cpu_c = opt.thermal.cpu_c; g.stop_battery_c = opt.thermal.battery_c; g.max_rise_c = opt.thermal.rise_c; return g; }());
         }();
+        {
+        auto phase = phase_recorder.phase("memory");
         if (!opt.measure_memory) record("memory", "skipped", 0, "disabled by options");
+        else if (p.have_ios) record("memory", "skipped", 0, "iOS process-memory accounting backend is not implemented; native available-memory snapshot is included");
         else if (!thermal_now.empty()) record("memory", "skipped", 0, "device too hot: " + thermal_now);
         else if (!mem::hook_active()) record("memory", "skipped", 0, "allocation hook not linked (define TENSORF_MEMTRACK_IMPLEMENT in one translation unit); default overhead factor kept");
         else if (std::min(5.0, remaining()) < 1.0) record("memory", "skipped", 0, "not enough time budget left");
         else {
             Stopwatch sw;
             // Largest net that is safe: its modelled memory must stay under 10% of the device's safe budget and 96 MB.
-            const double cap = p.fp.memory.safe_budget_bytes > 0 ? std::min(0.10 * (double)p.fp.memory.safe_budget_bytes, 96.0 * 1048576.0) : 48.0 * 1048576.0;
+            const uint64_t budget_bytes = p.memory_runtime.budget.tensor_budget_bytes > 0
+                ? std::min(p.fp.memory.safe_budget_bytes, p.memory_runtime.budget.tensor_budget_bytes)
+                : p.fp.memory.safe_budget_bytes;
+            const double cap = budget_bytes > 0 ? std::min(0.10 * static_cast<double>(budget_bytes), 96.0 * 1048576.0)
+                                                : 48.0 * 1048576.0;
             bool done = false;
             for (size_t H : {(size_t)768, (size_t)512, (size_t)256, (size_t)128}) {
                 try {
@@ -196,11 +305,15 @@ public:
             }
             if (!done) record("memory", "skipped", sw.elapsed(), "device memory budget too small for the reference step; default kept");
         }
+        }
 
         // 3. capability
         {
+            auto phase = phase_recorder.phase("capability");
             const double budget = std::min(opt.capability_budget_s, remaining());
-            if (budget < opt.min_stage_s) {
+            if (p.have_ios) {
+                record("capability", "skipped", 0, "native iOS capability/thermal benchmark backend is not implemented yet");
+            } else if (budget < opt.min_stage_s) {
                 record("capability", "skipped", 0, "not enough time budget left");
                 p.stopped_reason = "time budget exhausted before the capability stage";
             } else {
@@ -223,6 +336,8 @@ public:
         const bool thermal_stop = p.stopped_reason.find("thermal") != std::string::npos;
 
         // 4. validation of the workload model against real ops
+        {
+        auto phase = phase_recorder.phase("validation");
         if (!opt.run_probe) record("validation", "skipped", 0, "disabled by options");
         else if (!p.have_capability) record("validation", "skipped", 0, thermal_stop ? "device too hot" : "no capability data to validate");
         else if (thermal_stop) record("validation", "skipped", 0, "device too hot");
@@ -241,56 +356,153 @@ public:
             record("validation", !p.have_probe ? "failed" : p.probe.stopped_reason.empty() ? "ok" : "stopped", sw.elapsed(), note);
             if (p.probe.stopped_reason.find("thermal") != std::string::npos) p.stopped_reason = p.probe.stopped_reason;
         }
+        }
 
+        // End-of-run snapshots let the unified profile report deltas rather than pretending
+        // a single reading is a rate or a temperature trend.
+        if (p.have_android) {
+            p.android_end = android::collect_android(opt.sysroot);
+            if (opt.android_runtime_collector && p.have_android_runtime) {
+                try { opt.android_runtime_collector(p.android_runtime_end); }
+                catch (const std::exception& e) { p.android.notes.push_back(std::string("final Android runtime snapshot failed: ") + e.what()); }
+            }
+        }
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+        if (p.have_ios) p.apple_end = ios::collect_ios();
+#endif
+        if (p.have_memory_runtime) {
+            p.process_memory_end = mem::read_process_memory(false, opt.sysroot);
+            p.ledger_end = mem::MemoryLedger::global().snapshot();
+            p.memory_runtime.phases = phase_recorder.records();
+        }
         p.total_seconds = total.elapsed();
         return p;
     }
 
-    // Advice for one algorithm, using what the profile learned: the calibration, the measured overhead factor.
-    adv::Advice advise(const Profile& p, const wl::Algorithm& alg, const wl::Config& base, const adv::Constraints& cons = {},
-                       adv::AdvisorOptions opt = {}, const adv::TrialFn& trial = nullptr) const {
-        opt.mem_overhead_factor = p.mem_overhead_factor;
-        opt.error_floor = std::max(opt.error_floor, noise_floor(p));
-        adv::Advice a = adv::advise(alg, base, p.fp, p.cv, p.calibration(), cons, opt, trial);
-        if (!p.have_capability) a.notes.push_back("the profile has no capability data" + (p.stopped_reason.empty() ? std::string() : " (" + p.stopped_reason + ")"));
-        if (!p.mem_factor_measured) a.notes.push_back("memory overhead factor is the default " + std::to_string(p.mem_overhead_factor).substr(0, 4) + ", not measured on this device");
-        return a;
-    }
-
-    // The advised range must not be tighter than this device's own repeatability. Standard deviation of ONE timed
-    // step, estimated from the measured spread: (p90 - p10) / median is 2.56 sigma for a normal distribution, so
-    // sigma_rel ~= spread / 2.56. Uses the median spread of the validation cases (what real ops did), else the
-    // capability suite's worst-case noise. 0 when nothing was measured.
-    static double noise_floor(const Profile& p) {
-        constexpr double kSpreadPerSigma = 2.56;
-        std::vector<double> sp;
-        for (const auto& r : p.probe.results) if (r.ok) sp.push_back(r.spread);
-        if (!sp.empty()) return median(sp) / kSpreadPerSigma;
-        return p.have_capability ? p.cv.noise / kSpreadPerSigma : 0.0;
-    }
-
-    static std::string to_json(const Profile& p, const adv::Advice* advice = nullptr) {
+    static std::string to_json(const Profile& p) {
         Json j;
         j.begin_object();
-        j.str("schema", "tensorf.profile/2").str("timestamp", detail::utc_timestamp()).num("total_seconds", p.total_seconds)
+        j.str("schema", "tensorf.profile/3").str("timestamp", detail::utc_timestamp()).num("total_seconds", p.total_seconds)
          .str("stopped_reason", p.stopped_reason).num("memory_overhead_factor", p.mem_overhead_factor)
          .boolean("memory_overhead_measured", p.mem_factor_measured);
         j.begin_array("stages");
         for (const auto& s : p.stages) j.begin_object().str("name", s.name).str("status", s.status).num("seconds", s.seconds).str("note", s.note).end_object();
         j.end_array();
-        ::tensorf::prof::to_json(j, p.fp);
-        if (p.have_capability) ::tensorf::prof::to_json(j, p.cv);
+        ::tensorf::profile::to_json(j, p.fp);
+        if (p.have_memory_runtime) {
+            mem::to_json(j, p.memory_runtime);
+            j.begin_object("memory_runtime_end");
+            j.boolean("process_ok", p.process_memory_end.ok).uinteger("rss", p.process_memory_end.rss)
+             .uinteger("rss_peak", p.process_memory_end.rss_peak).uinteger("swap", p.process_memory_end.swap)
+             .uinteger("ledger_live_total", p.ledger_end.live_total).uinteger("ledger_peak_total", p.ledger_end.peak_total)
+             .uinteger("ledger_allocs", p.ledger_end.allocs).uinteger("ledger_frees", p.ledger_end.frees);
+            if (p.process_memory_end.rss >= p.memory_runtime.process.rss)
+                j.uinteger("rss_growth_bytes", p.process_memory_end.rss - p.memory_runtime.process.rss);
+            j.end_object();
+        }
+        if (p.have_android) {
+            j.begin_object("android"); android::to_json(j, p.android); j.end_object();
+            j.begin_object("android_end"); android::to_json(j, p.android_end); j.end_object();
+            j.begin_array("thermal_change");
+            for (const auto& first : p.android.thermal) {
+                for (const auto& last : p.android_end.thermal) if (first.name == last.name) {
+                    j.begin_object().str("sensor", first.name).num("start_c", first.temp_c)
+                     .num("end_c", last.temp_c).num("delta_c", last.temp_c - first.temp_c).end_object();
+                    break;
+                }
+            }
+            j.end_array();
+            if (p.android.battery.level_pct >= 0 && p.android_end.battery.level_pct >= 0)
+                j.integer("battery_level_change_pct", p.android_end.battery.level_pct - p.android.battery.level_pct);
+        }
+        if (p.have_android_runtime) {
+            const auto& a = p.android_runtime;
+            j.begin_object("android_runtime");
+            j.uinteger("captured_elapsed_realtime_ms", p.android_runtime.captured_elapsed_realtime_ms);
+            j.integer("battery_level_pct", a.battery_level_pct).integer("battery_voltage_mv", a.battery_voltage_mv)
+             .integer("battery_current_ua", a.battery_current_ua).num("battery_charge_counter_uah", static_cast<double>(a.battery_charge_counter_uah))
+             .num("battery_energy_counter_nwh", static_cast<double>(a.battery_energy_counter_nwh))
+             .str("battery_state", a.battery_state).str("thermal_status", a.thermal_status)
+             .str("active_network_type", a.active_network_type).str("local_ip", a.local_ip).str("mac_address", a.mac_address)
+             .integer("downstream_bandwidth_kbps", a.downstream_bandwidth_kbps).integer("upstream_bandwidth_kbps", a.upstream_bandwidth_kbps)
+             .num("uid_rx_bytes", static_cast<double>(a.uid_rx_bytes)).num("uid_tx_bytes", static_cast<double>(a.uid_tx_bytes))
+             .num("total_rx_bytes", static_cast<double>(a.total_rx_bytes)).num("total_tx_bytes", static_cast<double>(a.total_tx_bytes))
+             .uinteger("app_rss_bytes", a.app_rss_bytes).uinteger("app_pss_bytes", a.app_pss_bytes)
+             .uinteger("app_heap_used_bytes", a.app_heap_used_bytes).uinteger("app_heap_limit_bytes", a.app_heap_limit_bytes)
+             .integer("app_process_count", a.app_process_count).integer("app_thread_count", a.app_thread_count);
+            j.begin_array("unavailable_metrics"); for (const auto& n : a.unavailable_metrics) j.str(nullptr, n); j.end_array();
+            j.end_object();
+            if (p.android_runtime_end.available) {
+                const double elapsed_s = p.android_runtime_end.captured_elapsed_realtime_ms > p.android_runtime.captured_elapsed_realtime_ms
+                    ? (p.android_runtime_end.captured_elapsed_realtime_ms - p.android_runtime.captured_elapsed_realtime_ms) / 1000.0 : 0.0;
+                j.begin_object("android_runtime_delta");
+                j.num("measurement_seconds", elapsed_s);
+                if (elapsed_s > 0 && p.android_runtime.uid_rx_bytes >= 0 && p.android_runtime_end.uid_rx_bytes >= p.android_runtime.uid_rx_bytes)
+                    j.num("download_bytes_per_second", (p.android_runtime_end.uid_rx_bytes - p.android_runtime.uid_rx_bytes) / elapsed_s);
+                if (elapsed_s > 0 && p.android_runtime.uid_tx_bytes >= 0 && p.android_runtime_end.uid_tx_bytes >= p.android_runtime.uid_tx_bytes)
+                    j.num("upload_bytes_per_second", (p.android_runtime_end.uid_tx_bytes - p.android_runtime.uid_tx_bytes) / elapsed_s);
+                if (elapsed_s > 0 && p.android_runtime.total_rx_bytes >= 0 && p.android_runtime_end.total_rx_bytes >= p.android_runtime.total_rx_bytes)
+                    j.num("device_download_bytes_per_second", (p.android_runtime_end.total_rx_bytes - p.android_runtime.total_rx_bytes) / elapsed_s);
+                if (elapsed_s > 0 && p.android_runtime.total_tx_bytes >= 0 && p.android_runtime_end.total_tx_bytes >= p.android_runtime.total_tx_bytes)
+                    j.num("device_upload_bytes_per_second", (p.android_runtime_end.total_tx_bytes - p.android_runtime.total_tx_bytes) / elapsed_s);
+                if (p.android_runtime.battery_energy_counter_nwh >= 0 && p.android_runtime_end.battery_energy_counter_nwh >= 0 &&
+                    p.android_runtime.battery_energy_counter_nwh >= p.android_runtime_end.battery_energy_counter_nwh)
+                    j.num("energy_consumed_nwh", static_cast<double>(p.android_runtime.battery_energy_counter_nwh - p.android_runtime_end.battery_energy_counter_nwh));
+                if (p.android_runtime.battery_level_pct >= 0 && p.android_runtime_end.battery_level_pct >= 0)
+                    j.integer("battery_level_change_pct", p.android_runtime_end.battery_level_pct - p.android_runtime.battery_level_pct);
+                j.end_object();
+            }
+        }
+        if (p.have_ios) {
+            j.begin_object("ios");
+            j.str("model", p.apple.model).str("os_version", p.apple.os_version)
+             .str("battery_state", p.apple.battery_state).str("thermal_state", p.apple.thermal_state)
+             .str("gpu_name", p.apple.gpu_name).str("mac_address", p.apple.mac_address).num("battery_level", p.apple.battery_level)
+             .uinteger("physical_memory_bytes", p.apple.physical_memory_bytes)
+             .uinteger("process_available_bytes", p.apple.process_available_bytes)
+             .uinteger("storage_total_bytes", p.apple.storage_total_bytes)
+             .uinteger("storage_available_bytes", p.apple.storage_available_bytes)
+             .uinteger("l1_data_cache_bytes", p.apple.l1_data_cache_bytes)
+             .uinteger("l2_cache_bytes", p.apple.l2_cache_bytes).uinteger("l3_cache_bytes", p.apple.l3_cache_bytes)
+             .integer("logical_cpu_count", p.apple.logical_cpu_count).integer("active_cpu_count", p.apple.active_cpu_count)
+             .boolean("neon", p.apple.neon).boolean("fp16", p.apple.fp16).boolean("dotprod", p.apple.dotprod)
+             .boolean("i8mm", p.apple.i8mm).boolean("bf16", p.apple.bf16);
+            j.begin_array("cpu_clusters");
+            for (const auto& c : p.apple.core_clusters)
+                j.begin_object().str("name", c.name).integer("logical_cores", c.logical_cores)
+                 .uinteger("l1_data_cache_bytes", c.l1_data_cache_bytes).uinteger("l2_cache_bytes", c.l2_cache_bytes).end_object();
+            j.end_array();
+            j.begin_array("network_interfaces");
+            for (const auto& n : p.apple.network) j.begin_object().str("name", n.name).uinteger("bytes_in", n.bytes_in).uinteger("bytes_out", n.bytes_out)
+                 .str("ipv4_address", n.ipv4_address).str("ipv6_address", n.ipv6_address).end_object();
+            j.end_array();
+            j.begin_array("unavailable_metrics"); for (const auto& n : p.apple.unavailable_metrics) j.str(nullptr, n); j.end_array();
+            j.end_object();
+            uint64_t rx0 = 0, tx0 = 0, rx1 = 0, tx1 = 0;
+            for (const auto& n : p.apple.network) { rx0 += n.bytes_in; tx0 += n.bytes_out; }
+            for (const auto& n : p.apple_end.network) { rx1 += n.bytes_in; tx1 += n.bytes_out; }
+            if (p.apple_end.available && p.total_seconds > 0 && rx1 >= rx0 && tx1 >= tx0) {
+                j.begin_object("ios_network_delta");
+                j.num("measurement_seconds", p.total_seconds)
+                 .num("download_bytes_per_second", (rx1 - rx0) / p.total_seconds)
+                 .num("upload_bytes_per_second", (tx1 - tx0) / p.total_seconds);
+                if (p.apple.battery_level >= 0 && p.apple_end.battery_level >= 0)
+                    j.num("battery_level_change", p.apple_end.battery_level - p.apple.battery_level);
+                j.str("thermal_state_start", p.apple.thermal_state).str("thermal_state_end", p.apple_end.thermal_state);
+                j.end_object();
+            }
+        }
+        if (p.have_capability) ::tensorf::profile::to_json(j, p.cv);
         if (p.have_probe) wl::to_json(j, p.probe);
         if (p.have_memory) mem::to_json(j, p.memory);
-        if (advice) adv::to_json(j, *advice);
         j.end_object();
         return j.finish();
     }
 
     static void print_summary(const Profile& p) {
         std::printf("\n══════════════════════════════════════════════════════\n  TensorF profile  (%.1f s)\n══════════════════════════════════════════════════════\n", p.total_seconds);
-        std::printf("\n[ Device ]\n  %s  (%s)\n  %d logical / %d physical cores, %zu cluster(s)\n  SIMD: %s\n  cache: L1d %llu KB, L2 %llu KB, L3 %llu MB\n  memory: %llu MB total, safe budget %llu MB\n",
-                    p.fp.model_name.c_str(), p.fp.microarch.c_str(), p.fp.logical_cpus, p.fp.physical_cores, p.fp.clusters.size(), p.fp.simd.summary().c_str(),
+        std::printf("\n[ Device ]\n  %s  (%s)\n  %d logical / %d physical cores, %d usable threads, %zu cluster(s)\n  SIMD: %s\n  cache: L1d %llu KB, L2 %llu KB, L3 %llu MB\n  memory: %llu MB total, safe budget %llu MB\n",
+                    p.fp.model_name.c_str(), p.fp.microarch.c_str(), p.fp.logical_cpus, p.fp.physical_cores, p.fp.usable_threads, p.fp.clusters.size(), p.fp.simd.summary().c_str(),
                     (unsigned long long)(p.fp.l1d_bytes() >> 10), (unsigned long long)(p.fp.l2_bytes() >> 10), (unsigned long long)(p.fp.l3_bytes() >> 20),
                     (unsigned long long)(p.fp.memory.total_bytes >> 20), (unsigned long long)(p.fp.memory.safe_budget_bytes >> 20));
         if (p.have_capability)
@@ -301,7 +513,14 @@ public:
             std::printf("  framework (%s): f32 %.1f, skinny %.1f GFLOP/s; BLAS threads %s (x%.2f)\n", p.cv.fw.backend.c_str(), p.cv.fw.best_f32(),
                         p.cv.fw.gflops("f32_skinny"), p.cv.fw.threads_effective ? "help" : "do not help", p.cv.fw.max_speedup);
         if (p.have_probe) wl::print_report(p.probe);
-        if (p.have_memory) std::printf("\n[ Memory ]\n  overhead factor %s%.2f   (tensor growth %.1f MB, RSS growth %.1f MB)\n", p.mem_factor_measured ? "" : "(default) ", p.mem_overhead_factor,
+        if (p.have_memory_runtime) {
+            const std::string pss = p.memory_runtime.process.pss
+                ? std::to_string(*p.memory_runtime.process.pss / 1048576.0) + " MB" : "unavailable";
+            std::printf("\n[ Process memory ]\n  RSS %.1f MB, PSS %s, tensor budget %.1f MB\n",
+                        p.memory_runtime.process.rss / 1048576.0, pss.c_str(),
+                        p.memory_runtime.budget.tensor_budget_bytes / 1048576.0);
+        }
+        if (p.have_memory) std::printf("\n[ Tensor accounting ]\n  overhead factor %s%.2f   (tensor growth %.1f MB, RSS growth %.1f MB)\n", p.mem_factor_measured ? "" : "(default) ", p.mem_overhead_factor,
                                        p.memory.tensor_growth() / 1048576.0, p.memory.rss_growth() / 1048576.0);
         std::printf("\n[ Stages ]\n");
         for (const auto& s : p.stages) std::printf("  %-11s %-8s %6.2fs  %s\n", s.name.c_str(), s.status.c_str(), s.seconds, s.note.c_str());
@@ -309,4 +528,4 @@ public:
     }
 };
 
-}  // namespace tensorf::prof
+}  // namespace tensorf::profile

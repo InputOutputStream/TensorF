@@ -29,8 +29,8 @@
 
 #include "Profiler/workload/WorkloadProbe.hpp"
 
-using namespace tensorf::prof;
-using namespace tensorf::prof::wl;
+using namespace tensorf::profile;
+using namespace tensorf::profile::wl;
 namespace fs = std::filesystem;
 
 static int g_checks = 0, g_failed = 0;
@@ -472,7 +472,7 @@ static void test_real_probe_live(bool quick) {
 }
 
 int main(int argc, char** argv) {
-    tensorf::prof::parse_thermal_args(argc, argv);   // --max-temp=65 etc. apply to the live runs only
+    tensorf::profile::parse_thermal_args(argc, argv);   // --max-temp=65 etc. apply to the live runs only
     const bool quick = argc > 1 && std::strcmp(argv[1], "--quick") == 0;
     test_recovers_known_factor();
     test_per_kind_factors_and_fallback();

@@ -16,7 +16,7 @@ const DOCS = [
   { cat:'Data',        title:'DataLoader',            desc:'Batching & corpora.',                           href:'docs/api/dataloader.html' },
   { cat:'Data',        title:'Tokenizer',             desc:'Encode/decode.',                                href:'docs/api/tokenizer.html' },
   { cat:'Distributed', title:'Federated Learning',    desc:'FedAvg vs FedDistill, wire protocols.',         href:'docs/federated.html' },
-  { cat:'Distributed', title:'Profiler',              desc:'Hardware fingerprint → hyperparameters.',       href:'docs/api/profiler.html' },
+  { cat:'Distributed', title:'Profiler',              desc:'Mobile device profiling: hardware, energy, thermal, network, memory.',       href:'docs/api/profiler.html' },
   { cat:'Web',         title:'Gateway API',           desc:'The REST/WS backend this dashboard talks to.',  href:'docs/api/gateway.html' },
   { cat:'Reference',   title:'Known Issues',          desc:'Current limitations.',                          href:'docs/known-issues.html' },
 ];

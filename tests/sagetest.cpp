@@ -16,7 +16,8 @@ static Graph<double> rgraph(size_t N, size_t F, size_t deg, unsigned seed) {
     for (size_t i = 0; i < N; i++) { std::vector<double> x(F); for (auto& v : x) v = nz(r); g.add_node(x, int(i % 3)); }
     std::uniform_int_distribution<size_t> p(0, N - 1);
     for (size_t e = 0; e < N * deg / 2; e++) g.add_edge(node_t(p(r)), node_t(p(r)));
-    g.build(); return g;
+    g.build(); 
+    return g;
 }
 
 int main() {
@@ -41,16 +42,26 @@ int main() {
 
     // (1) finite-difference gradient w.r.t. every parameter
     auto loss_of = [&](bool back) { L.zero_grad(); auto o = L.forward(A, X); auto l = (o * o)->sum();
-        if (back) l->backward(make_tensor<double>(1.0)); double v = l->val.data[0]; 
-        std::vector<std::vector<double>> gr; if (back) for (auto p : L.parameters()) gr.push_back(p->grad.data);
-        l->reset_graph(); return std::make_pair(v, gr); };
+        if (back) l->backward(make_tensor<double>(1.0)); 
+        double v = l->val.data[0]; 
+        std::vector<std::vector<double>> gr; 
+        if (back) for (auto p : L.parameters()) gr.push_back(p->grad.data);
+        l->reset_graph(); 
+        return std::make_pair(v, gr); 
+    };
+    
     auto an = loss_of(true).second; double worst = 0; size_t pi = 0;
     for (auto p : L.parameters()) {
         for (size_t i = 0; i < p->val.data.size(); i++) {
             const double h = 1e-6, s = p->val.data[i];
-            p->val.data[i] = s + h; double lp = loss_of(false).first;
-            p->val.data[i] = s - h; double lm = loss_of(false).first;
-            p->val.data[i] = s; worst = std::max(worst, std::abs((lp - lm) / (2 * h) - an[pi][i]));
+            p->val.data[i] = s + h; 
+            double lp = loss_of(false).first;
+            
+            p->val.data[i] = s - h; 
+            double lm = loss_of(false).first;
+            
+            p->val.data[i] = s; 
+            worst = std::max(worst, std::abs((lp - lm) / (2 * h) - an[pi][i]));
         }
         pi++;
     }
@@ -76,8 +87,11 @@ int main() {
         const size_t T_ = 4000; std::vector<double> acc(N * H, 0);
         auto XW = X->matmul(L.w_neigh); 
         for (size_t t = 0; t < T_; t++) { std::vector<node_t> all(N); std::iota(all.begin(), all.end(), 0);
-            auto Sm = sample_neighbors<double>(*A, all, 2, rng); auto y = spmm<double>(Sm, XW);
-            for (size_t i = 0; i < N * H; i++) acc[i] += y->val.data[i] / T_; y->reset_graph(); }
+            auto Sm = sample_neighbors<double>(*A, all, 2, rng); 
+            auto y = spmm<double>(Sm, XW);
+            for (size_t i = 0; i < N * H; i++) acc[i] += y->val.data[i] / T_; 
+            y->reset_graph(); 
+        }
         auto yf = spmm<double>(A, XW); double e = 0; for (size_t i = 0; i < N * H; i++) e = std::max(e, std::abs(acc[i] - yf->val.data[i]));
         yf->reset_graph();
         CHECK(e < 0.1, "sampled aggregation is an unbiased estimate of the full mean (max dev " + std::to_string(e) + " over 4000 draws)");
@@ -85,14 +99,17 @@ int main() {
 
     // (4) training, 2 layers, fan-out sampling per epoch
     {
-        const size_t PER = 30, C = 2, M = PER * C, Fd = 8; std::mt19937 r(7); std::normal_distribution<double> nz(0, .35);
+        const size_t PER = 30, C = 2, M = PER * C, Fd = 8; 
+        std::mt19937 r(7); 
+        std::normal_distribution<double> nz(0, .35);
         Graph<double> gg(Fd, M);
         for (size_t c = 0; c < C; c++) for (size_t i = 0; i < PER; i++) { std::vector<double> x(Fd); for (size_t k = 0; k < Fd; k++) x[k] = nz(r) + ((k % C == c) ? 1.5 : 0); gg.add_node(x, int(c)); }
         gg.connect_by_similarity(0.8); gg.build();
         auto Af = mean_adjacency<double>(gg); std::vector<char> tr(M, 1);
         auto Xg = features_tensor(gg); auto Y = onehot_targets(gg, C, tr);
         SAGELayer<double> l1(Fd, 8, true, 3u), l2(8, C, true, 4u); std::vector<Tensor_t<double>> ps;
-        for (auto p : l1.parameters()) ps.push_back(p); for (auto p : l2.parameters()) ps.push_back(p);
+        for (auto p : l1.parameters()) ps.push_back(p); 
+        for (auto p : l2.parameters()) ps.push_back(p);
         Optimizer<double> opt(ps, 0.05, ADAM, true); std::vector<node_t> all(M); std::iota(all.begin(), all.end(), 0);
         double last = 0; size_t good = 0;
         for (int e = 0; e < 120; e++) {

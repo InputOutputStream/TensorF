@@ -3,7 +3,7 @@
 /*
  * ProfilerCommon.hpp
  * ==================
- * Shared plumbing for the rewritten profiler suite (namespace tensorf::prof).
+ * Shared plumbing for the rewritten profiler suite (namespace tensorf::profile).
  *
  *   - clocks (wall + per-thread CPU time), deadlines / time budgets
  *   - robust statistics (median, percentile, trimmed mean)
@@ -34,7 +34,7 @@
 #include <time.h>
 #endif
 
-namespace tensorf::prof {
+namespace tensorf::profile {
 
 // ─── Clocks ──────────────────────────────────────────────────────────────────
 
@@ -427,4 +427,4 @@ inline int parse_thermal_args(int& argc, char** argv) {
     return consumed;
 }
 
-}  // namespace tensorf::prof
+}  // namespace tensorf::profile

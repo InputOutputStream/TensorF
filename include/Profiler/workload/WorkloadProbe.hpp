@@ -21,7 +21,7 @@
  *
  * Honest error: the reported accuracy is LEAVE-ONE-OUT. For each case, the correction
  * factor is fitted on the other cases of its kind and applied to it; the miss that remains
- * is the number the advisor should quote. In-sample spread would flatter the model.
+ * is the number downstream consumers should report. In-sample spread would flatter the model.
  *
  * Scope limits (also written into the report so they travel with the profile):
  *   - threads: the framework has no thread pool yet (the Parallel layer is not built), so
@@ -57,7 +57,7 @@
 
 #include "Profiler/workload/WorkloadModel.hpp"
 
-namespace tensorf::prof::wl {
+namespace tensorf::profile::wl {
 
 // ─── Cases and configuration ─────────────────────────────────────────────────
 
@@ -176,7 +176,7 @@ inline void fit_report(ProbeReport& rep) {
         if (ri.kind >= 0 && ri.kind < kOpKinds) {
             ri.loo_predicted_s = ri.predicted_s * c.factor_for((OpKind)ri.kind);
         } else {
-            // Composite (e.g. a full training step): the advisor prices it layer by layer with the per-kind
+            // Composite (e.g. a full training step): the predictor prices it layer by layer with the per-kind
             // factors, so that is what is held out here: sum of each kind's time times its factor.
             double t = 0;
             for (int k = 0; k < kOpKinds; ++k) t += ri.kind_s[(size_t)k] * c.factor_for((OpKind)k);
@@ -506,4 +506,4 @@ inline void print_report(const ProbeReport& r) {
     if (!r.not_covered.empty()) { std::printf("  not validated (no op to measure):"); for (const auto& s : r.not_covered) std::printf(" %s", s.c_str()); std::printf("\n"); }
 }
 
-}  // namespace tensorf::prof::wl
+}  // namespace tensorf::profile::wl

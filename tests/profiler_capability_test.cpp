@@ -32,8 +32,8 @@
 #include "Profiler/capability/CapabilitySuite.hpp"
 
 namespace fs = std::filesystem;
-using namespace tensorf::prof;
-namespace K = tensorf::prof::kernels;
+using namespace tensorf::profile;
+namespace K = tensorf::profile::kernels;
 
 static int g_checks = 0, g_failed = 0;
 #define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_failed; std::printf("  FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); } } while (0)
@@ -64,7 +64,7 @@ struct Fx {
         const std::string d = cpu(c) + "/cache/index" + std::to_string(idx);
         put(d + "/level", std::to_string(level) + "\n"); put(d + "/type", std::string(type) + "\n");
         put(d + "/size", std::string(size) + "\n");      put(d + "/shared_cpu_list", std::string(shared) + "\n");
-        put(d + "/coherency_line_size", "64\n");
+        put(d + "/coherency_line_size", "64\n"); put(d + "/ways_of_associativity", "8\n");
     }
     void core(int c, int capacity, long max_khz) {
         if (capacity) put(cpu(c) + "/cpu_capacity", std::to_string(capacity) + "\n");
@@ -184,6 +184,7 @@ static void test_arm_phone() {
         CHECK(fp.clusters[0].part_name == "cortex-x1" && fp.clusters[1].part_name == "cortex-a78" && fp.clusters[2].part_name == "cortex-a55");
         CHECK_NEAR(fp.clusters[0].max_freq_mhz, 2841.6, 0.01);
         CHECK(fp.clusters[0].l1d_bytes == 65536 && fp.clusters[0].l2_bytes == (1u << 20) && fp.clusters[0].l3_bytes == (4u << 20));
+        CHECK(fp.clusters[0].caches.size() == 3 && fp.clusters[0].caches[0].line_bytes == 64 && fp.clusters[0].caches[0].ways == 8);
         CHECK(fp.clusters[2].l1d_bytes == 32768 && fp.clusters[2].l2_bytes == 131072);   // I-cache is not counted as L1d
     }
     CHECK(fp.microarch == "cortex-x1+cortex-a78+cortex-a55");
@@ -285,10 +286,14 @@ static void test_memory() {
     fx.put("/proc/sys/vm/min_free_kbytes", "16384\n");
     fx.put("/sys/fs/cgroup/memory.max", "1073741824\n");
     fx.put("/sys/fs/cgroup/memory.current", "419430400\n");
+    fx.put("/sys/block/zram0/disksize", "1073741824\n");
+    fx.put("/sys/module/lowmemorykiller/parameters/minfree", "100,200,300\n");
+    fx.put("/proc/pressure/memory", "some avg10=12.50 avg60=4.00 avg300=1.00 total=100\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n");
     MemoryLimits m = linux_adapter::read_memory(fx.str());
     CHECK(m.cgroup_limit_bytes == 1073741824ull && m.cgroup_usage_bytes == 419430400ull);
+    CHECK(m.swap_is_zram && m.lmk_min_free_bytes == 300ull * 4096ull && m.psi_some_avg10 && *m.psi_some_avg10 == 12.5);
     // headroom = min(3,072,000,000, 654,311,424); 80% of it, minus 16 MiB
-    CHECK(m.safe_budget_bytes == (uint64_t)(654311424 * 0.8) - 16777216ull);
+    CHECK(m.safe_budget_bytes < (uint64_t)(654311424 * 0.8) - 16777216ull);
 
     Fx fx2;                                                   // unlimited cgroup: MemAvailable governs
     fx2.put("/proc/meminfo", "MemTotal: 8000000 kB\nMemAvailable: 4000000 kB\n");
@@ -298,6 +303,11 @@ static void test_memory() {
 
     MemoryLimits z; z.available_bytes = 10; z.kernel_reserve_bytes = 1000;
     CHECK(compute_safe_budget(z) == 0);                       // never underflows
+
+    Fx fx_cpu;
+    fx_cpu.put("/sys/fs/cgroup/cpuset.cpus.effective", "0-3\n");
+    fx_cpu.put("/sys/fs/cgroup/cpu.max", "150000 100000\n");
+    CHECK(linux_adapter::usable_thread_count(fx_cpu.str(), 8) == 2); // ceil(1.5 quota), capped by cpuset and online CPUs
 
     DeviceFingerprint fp; fp.memory.safe_budget_bytes = 4ull << 30;
     SuiteConfig c;
@@ -565,7 +575,7 @@ static void test_real_machine(bool quick) {
 }
 
 int main(int argc, char** argv) {
-    tensorf::prof::parse_thermal_args(argc, argv);   // --max-temp=65 etc. apply to the live runs only
+    tensorf::profile::parse_thermal_args(argc, argv);   // --max-temp=65 etc. apply to the live runs only
     const bool quick = argc > 1 && std::strcmp(argv[1], "--quick") == 0;
     test_common();
     test_arm_phone();

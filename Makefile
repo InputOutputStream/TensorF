@@ -93,9 +93,9 @@ $(shell mkdir -p $(BIN))
 
 # ══════════════════════════════════════════════════════════════════════════════
 .PHONY: lib install uninstall all gpt2 llama smollm transformer benchmark tests blas-check elementwise-check elementwise-bench  FORCE datasets gcn-bench \
-        gateway fed-mobile fed-mobile-test run-gateway clean install-deps check-deps help # server client
+        gateway fed-mobile fed-mobile-test run-gateway clean install-deps check-deps help
 
-all: check-deps gpt2 smollm transformer benchmark tests gateway # server client
+all: check-deps gpt2 smollm transformer benchmark tests gateway
 
 
 # # ── GPT-GPT-2 inference ───────────────────────────────────────────────────────────
@@ -115,21 +115,6 @@ all: check-deps gpt2 smollm transformer benchmark tests gateway # server client
 # $(BIN)/transformer: examples/transformer.cpp
 # 	@echo "[CXX] $< → $@"
 # 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
-
-# ── Federated learning — server ───────────────────────────────────────────────
-
-SERVER_SRC ?= tests/GPT/Server.cpp
-CLIENT_SRC ?= tests/GPT/Client.cpp
-
-server: $(BIN)/server
-$(BIN)/server: $(SERVER_SRC)
-	@echo "[CXX] $< → $@"
-	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
-
-client: $(BIN)/client
-$(BIN)/client: $(CLIENT_SRC)
-	@echo "[CXX] $< → $@"
-	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 
 # Optional METIS (Apache-2.0) for capacity-aware partitioning on the SERVER side; the phone never needs it.
 # Auto-detected (apt install libmetis-dev) or set METIS_ROOT=/path. Without it the builtin partitioner is used.
@@ -154,8 +139,8 @@ FED_METIS_LD  += $(shell find $(KMP_BUILD) -name 'libKaMinPar*.a' -o -name 'libk
 endif
 
 # ── Mobile federated layer (model-agnostic, no BLAS needed) ───────────────────
-fed-mobile: $(BIN)/fed_mobile_sim $(BIN)/fed_mobile_server $(BIN)/fed_mobile_client $(BIN)/fed_gcn_baseline $(BIN)/fed_task_test $(BIN)/fed_partition_bench $(BIN)/fed_sage_test $(BIN)/ogb2tfg
-$(BIN)/fed_mobile_sim $(BIN)/fed_mobile_server $(BIN)/fed_mobile_client $(BIN)/fed_gcn_baseline $(BIN)/fed_task_test $(BIN)/fed_partition_bench $(BIN)/fed_sage_test: $(BIN)/%: tests/%.cpp $(wildcard include/net/Mobile/*.hpp include/net/Mobile/graph/*.hpp) include/net/Network/io_utils.hpp
+fed-mobile: $(BIN)/fed_mobile_sim $(BIN)/fed_gcn_baseline $(BIN)/fed_task_test $(BIN)/fed_partition_bench $(BIN)/ogb2tfg
+$(BIN)/fed_mobile_sim $(BIN)/fed_gcn_baseline $(BIN)/fed_task_test $(BIN)/fed_partition_bench: $(BIN)/%: tests/%.cpp $(wildcard include/net/Mobile/*.hpp include/net/Mobile/graph/*.hpp) include/net/Network/io_utils.hpp
 	@mkdir -p $(BIN)
 	@echo "[CXX] $< → $@"
 	$(CXX) $(CXXFLAGS) $(FED_METIS_CXX) -pthread $< -o $@ $(LDFLAGS) $(FED_METIS_LD)
@@ -163,10 +148,9 @@ $(BIN)/ogb2tfg: tools/ogb2tfg.cpp include/net/Mobile/graph/TfgFormat.hpp
 	@mkdir -p $(BIN)
 	$(CXX) -std=c++17 -O2 -Iinclude $< -o $@
 
-fed-mobile-test: $(BIN)/fed_mobile_sim $(BIN)/fed_task_test $(BIN)/fed_sage_test
+fed-mobile-test: $(BIN)/fed_mobile_sim $(BIN)/fed_task_test
 	$(BIN)/fed_mobile_sim
 	$(BIN)/fed_task_test
-	$(BIN)/fed_sage_test
 
 # ── Tests unitaires ───────────────────────────────────────────────────────────
 tests: $(BIN)/basic_tests
@@ -194,17 +178,6 @@ $(BIN)/spmmtest: tests/spmmtest.cpp
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 	@echo "[RUN] $(BIN)/spmmtest"
 # 	$(BIN)/spmmtest
-
-# ── sagetest : GraphSAGE (couche + échantillonneur de voisins) ──────────────────
-tests: $(BIN)/sagetest
-$(BIN)/sagetest: tests/sagetest.cpp
-	@echo "[CXX] $< → $@"
-	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
-	@echo "[RUN] $(BIN)/sagetest"
-
-# Alias courts : `make gcntest` / `make spmmtest` / `make sagetest` (le binaire est dans bin/)
-.PHONY: gcntest spmmtest sagetest
-gcntest spmmtest sagetest: %: $(BIN)/%
 
 # ── coratrain  ───────────────────────────────────────────────────────────
 
@@ -325,51 +298,6 @@ $(BIN)/profiler_workload_test: tests/profiler_workload_test.cpp
 	@echo "[RUN] $(BIN)/profiler_workload_test"
 # 	$(BIN)/profiler_workload_test
 
-# ── device_benchmark_test  ───────────────────────────────────────────────────────────
-
-tests: $(BIN)/device_benchmark_test
-$(BIN)/device_benchmark_test: tests/device_benchmark_test.cpp
-	@echo "[CXX] $< → $@"
-	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
-	@echo "[RUN] $(BIN)/device_benchmark_test"
-# 	$(BIN)/device_benchmark_test
-
-# ── hw_fingerprint_test  ───────────────────────────────────────────────────────────
-
-tests: $(BIN)/hw_fingerprint_test
-$(BIN)/hw_fingerprint_test: tests/hw_fingerprint_test.cpp
-	@echo "[CXX] $< → $@"
-	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
-	@echo "[RUN] $(BIN)/hw_fingerprint_test"
-# 	$(BIN)/hw_fingerprint_test
-
-# ── memory_profiler_test  ───────────────────────────────────────────────────────────
-
-tests: $(BIN)/memory_profiler_test
-$(BIN)/memory_profiler_test: tests/memory_profiler_test.cpp
-	@echo "[CXX] $< → $@"
-	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
-	@echo "[RUN] $(BIN)/memory_profiler_test"
-# 	$(BIN)/memory_profiler_test
-
-# ── algorithm_profiler_test  ───────────────────────────────────────────────────────────
-
-tests: $(BIN)/algorithm_profiler_test
-$(BIN)/algorithm_profiler_test: tests/algorithm_profiler_test.cpp
-	@echo "[CXX] $< → $@"
-	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
-	@echo "[RUN] $(BIN)/algorithm_profiler_test"
-# 	$(BIN)/algorithm_profiler_test
-
-# ── hyperparam_advisor_test  ───────────────────────────────────────────────────────────
-
-tests: $(BIN)/hyperparam_advisor_test
-$(BIN)/hyperparam_advisor_test: tests/hyperparam_advisor_test.cpp
-	@echo "[CXX] $< → $@"
-	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
-	@echo "[RUN] $(BIN)/hyperparam_advisor_test"
-# 	$(BIN)/hyperparam_advisor_test
-
 # ── profiler_memory_nohook_test  ───────────────────────────────────────────────────────────
 
 tests: $(BIN)/profiler_memory_nohook_test
@@ -388,14 +316,32 @@ $(BIN)/profiler_memory_test: tests/profiler_memory_test.cpp
 	@echo "[RUN] $(BIN)/profiler_memory_test"
 # 	$(BIN)/profiler_memory_test
 
-# ── profiler_advisor_test  ───────────────────────────────────────────────────────────
+# ── profiler_algorithm_factory_test  ───────────────────────────────────────────────────────────
 
-tests: $(BIN)/profiler_advisor_test
-$(BIN)/profiler_advisor_test: tests/profiler_advisor_test.cpp
+tests: $(BIN)/profiler_algorithm_factory_test
+$(BIN)/profiler_algorithm_factory_test: tests/profiler_algorithm_factory_test.cpp
 	@echo "[CXX] $< → $@"
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
-	@echo "[RUN] $(BIN)/profiler_advisor_test"
-# 	$(BIN)/profiler_advisor_test
+	@echo "[RUN] $(BIN)/profiler_algorithm_factory_test"
+# 	$(BIN)/profiler_algorithm_factory_test
+
+# ── profiler_memory_runtime_test  ───────────────────────────────────────────────────────────
+
+tests: $(BIN)/profiler_memory_runtime_test
+$(BIN)/profiler_memory_runtime_test: tests/profiler_memory_runtime_test.cpp
+	@echo "[CXX] $< → $@"
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+	@echo "[RUN] $(BIN)/profiler_memory_runtime_test"
+# 	$(BIN)/profiler_memory_runtime_test
+
+# ── profiler_android_test  ───────────────────────────────────────────────────────────
+
+tests: $(BIN)/profiler_android_test
+$(BIN)/profiler_android_test: tests/profiler_android_test.cpp
+	@echo "[CXX] $< → $@"
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+	@echo "[RUN] $(BIN)/profiler_android_test"
+# 	$(BIN)/profiler_android_test
 
 # ── framework_bench_test  ───────────────────────────────────────────────────────────
 
@@ -423,10 +369,6 @@ $(BIN)/profiler_suite_nohook_test: tests/profiler_suite_nohook_test.cpp
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 	@echo "[RUN] $(BIN)/profiler_suite_nohook_test"
 # 	$(BIN)/profiler_suite_nohook_test
-
-# ── Network  ───────────────────────────────────────────────────────────
-
-net: client server
 
 # ── Web dashboard gateway (REST + WebSocket) ──────────────────────────────────
 GATEWAY_SRC := gateway/src/main.cpp
@@ -480,11 +422,10 @@ BLAS_STAMP := $(BIN)/.blas_stamp
 $(BLAS_STAMP): FORCE
 	@echo "$(BLAS) $(BLAS_INC) $(OPENBLAS_LIBS) $(OPT)" | cmp -s - $@ || echo "$(BLAS) $(BLAS_INC) $(OPENBLAS_LIBS) $(OPT)" > $@
 FORCE:
-BIN_TARGETS := gpt2 smollm transformer server client basic_tests gcntest spmmtest sagetest coratrain contract diff_ops \
+BIN_TARGETS := gpt2 smollm transformer basic_tests gcntest spmmtest coratrain contract diff_ops \
                matrix_tests scope_test support_tests lowprec_tests backprop_test profiler_probe_test \
-               profiler_capability_test profiler_workload_test device_benchmark_test hw_fingerprint_test \
-               memory_profiler_test algorithm_profiler_test hyperparam_advisor_test \
-               profiler_memory_nohook_test profiler_memory_test profiler_advisor_test blas_check tensorf-gateway \
+               profiler_capability_test profiler_workload_test \
+               profiler_memory_nohook_test profiler_memory_test profiler_algorithm_factory_test profiler_memory_runtime_test profiler_android_test blas_check tensorf-gateway \
                framework_bench_test profiler_suite_test profiler_suite_nohook_test elementwise_equiv_test fast_exp_test elementwise_bench
 # Headers are dependencies too: the profiler is header-only, so editing it must rebuild the tests.
 HEADERS := $(shell find include -name '*.hpp' -o -name '*.h' 2>/dev/null)
@@ -578,16 +519,11 @@ help:
 	@echo "  make llama          Llama (SmolLM2) inference"
 	@echo "  make smollm         SmolLM2 complet (avec dataset)"
 	@echo "  make transformer    Entraînement character-level"
-# 	@echo "  make server         Serveur federated (besoin de tests/GPT/server.cpp)"
-# 	@echo "  make client         Client federated  (besoin de tests/GPT/client.cpp)"
 	@echo "  make benchmark      Profiler matériel"
 	@echo "  make tests          Tests unitaires"
 	@echo "  make elementwise-check   Opérations élément par élément : équivalence bit à bit + exp rapide"
 	@echo "  make elementwise-bench   ns/élément des opérations Matrix/Tensor"
 	@echo "  make gcntest        Test du gcn"
-	@echo "  make sagetest       Test de GraphSAGE + échantillonneur de voisins"
-	@echo "  make fed-mobile     Couche fédérée mobile (serveur, client, sim, tests, fed_sage_test)"
-	@echo "  make fed-mobile-test  Lance fed_mobile_sim, fed_task_test et fed_sage_test"
 	@echo "  make datasets       Télécharge cora, citeseer, pubmed (DATASETS=\"cora pubmed\" pour choisir)"
 	@echo "  make gcn-bench      coratrain sur cora/citeseer/pubmed, 5 graines (BENCH_ARGS=\"-p 0\" : sans arrêt anticipé)"
 	@echo "  make blas-check     Quel BLAS est lié ? résultats + GFLOP/s"
@@ -599,5 +535,4 @@ help:
 	@echo ""
 	@echo "  DEBUG=1 make <cible>   ASan + UBSan + pas d'optimisation"
 	@echo "  BLAS=auto|openblas|shim|none make <cible>   (défaut auto ; OPENBLAS_ROOT=... si hors système)"
-	@echo "  SERVER_SRC=mon_serveur.cpp make server"
 	@echo ""

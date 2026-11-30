@@ -77,18 +77,19 @@
 #include "Profiler/core/ProfilerCommon.hpp"
 #include "DataStructures/Tensor.hpp"
 
-namespace tensorf::prof::mem {
+namespace tensorf::profile::mem {
 
 // ─── Categories ──────────────────────────────────────────────────────────────
 
-enum class Cat : uint8_t { PARAMS = 0, GRADS, OPTIMIZER, ACTIVATIONS, SCRATCH, OTHER, COUNT };
+enum class Cat : uint8_t { PARAMS = 0, GRADS, OPTIMIZER, ACTIVATIONS, SCRATCH, DATA, OTHER, COUNT };
 constexpr int kCats = (int)Cat::COUNT;
 
 inline const char* to_string(Cat c) {
     switch (c) {
         case Cat::PARAMS: return "params";       case Cat::GRADS: return "grads";
         case Cat::OPTIMIZER: return "optimizer"; case Cat::ACTIVATIONS: return "activations";
-        case Cat::SCRATCH: return "scratch";     case Cat::OTHER: return "other";
+        case Cat::SCRATCH: return "scratch";     case Cat::DATA: return "data";
+        case Cat::OTHER: return "other";
         default: return "?";
     }
 }
@@ -383,7 +384,7 @@ inline void to_json(Json& j, const MemoryMeasurement& m, const char* key = "memo
     j.end_object();
 }
 
-}  // namespace tensorf::prof::mem
+}  // namespace tensorf::profile::mem
 
 // ═════════════════════════════════════════════════════════════════════════════
 // The hook itself. Define TENSORF_MEMTRACK_IMPLEMENT in exactly one translation unit.
@@ -394,7 +395,7 @@ inline void to_json(Json& j, const MemoryMeasurement& m, const char* key = "memo
 #error "TENSORF_MEMTRACK_IMPLEMENT is not supported on Windows"
 #endif
 
-namespace tensorf::prof::mem::detail {
+namespace tensorf::profile::mem::detail {
 
 constexpr uint64_t kMagic  = 0x7E450F4D454D5452ull;
 constexpr size_t   kHdr    = 16;                       // keeps default (16-byte) alignment of the user pointer
@@ -445,9 +446,9 @@ inline void* hook_new(size_t n, size_t align) {
     return p;
 }
 
-}  // namespace tensorf::prof::mem::detail
+}  // namespace tensorf::profile::mem::detail
 
-namespace tpm = tensorf::prof::mem::detail;
+namespace tpm = tensorf::profile::mem::detail;
 
 void* operator new(std::size_t n)                                         { return tpm::hook_new(n, 16); }
 void* operator new[](std::size_t n)                                       { return tpm::hook_new(n, 16); }

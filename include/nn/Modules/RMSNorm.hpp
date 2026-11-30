@@ -53,7 +53,6 @@ class RMSNorm : public Module<T>{
 
     Tensor_t<T> forward(Tensor_t<T> x) {
         size_t axis = x->ndims - 1;
-
        
         // RMSNorm skips the mean-centring step entirely:
         //   rms = sqrt( mean(x²) + eps )

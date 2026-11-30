@@ -1,15 +1,15 @@
 /*
- * profiler_android_test.cpp - AndroidProbe.hpp on fixture trees (no device needed).
+ * profiler_android_test.cpp - AndroidCollector.hpp on fixture trees (no device needed).
  *   g++ -std=c++20 -O2 -Wall -Wextra -Iinclude -Iinclude/tools tests/profiler_android_test.cpp -o bin/profiler_android_test -pthread
  */
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
-#include "Profiler/device/AndroidProbe.hpp"
+#include "Profiler/platform/android/AndroidCollector.hpp"
 
-using namespace tensorf::prof;
-namespace an = tensorf::prof::android;
+using namespace tensorf::profile;
+namespace an = tensorf::profile::android;
 namespace fs = std::filesystem;
 
 static int g_checks = 0, g_failed = 0;
@@ -113,6 +113,10 @@ static void test_variants() {
         CHECK(s.memory.ddr.mhz == 3200.0);
         CHECK(s.storage_link.interface_kind == "eMMC");
         CHECK(s.dsp.present.empty() && s.gpu.kernel_nodes.size() == 1 && s.gpu.kernel_nodes[0] == "/dev/mali0");   // mali0 is a GPU, never an NPU
+        fx.put("/sys/class/devfreq/npu0/cur_freq", "800000000\n"); fx.dev("/dev/npu0");
+        const an::AndroidSystem with_npu_candidate = an::collect_android(fx.root);
+        CHECK(with_npu_candidate.npu.device_nodes.size() == 1 && with_npu_candidate.npu.device_nodes[0] == "/dev/npu0");
+        CHECK(with_npu_candidate.npu.devfreq_domains.size() == 1 && with_npu_candidate.npu.devfreq_domains[0].find("npu0") != std::string::npos);
     }
     {
         Fx fx; fx.put("/sys/block/sda/size", "10\n");

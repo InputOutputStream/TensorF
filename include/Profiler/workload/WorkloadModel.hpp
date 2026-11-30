@@ -23,8 +23,7 @@
  * What this file does NOT do:
  *   - run anything (no kernels, no Matrix/Tensor). The probe that measures real ops and
  *     feeds Calibration is WorkloadProbe.hpp.
- *   - choose a model size. Factories take their sizes as Config values; the advisor only
- *     searches the tunables an algorithm declares.
+ *   - choose a model size. Factories take their sizes as Config values; the factory builds the requested workload from its Config.
  *   - predict energy. That needs the governor's joules-per-op calibration (separate
  *     document); Prediction carries FLOPs and bytes so energy can be derived later.
  *
@@ -58,7 +57,7 @@
 #include "Profiler/device/DeviceFingerprint.hpp"
 #include "Profiler/core/ProfilerCommon.hpp"
 
-namespace tensorf::prof::wl {
+namespace tensorf::profile::wl {
 
 // ─── Basic vocabulary ────────────────────────────────────────────────────────
 
@@ -86,7 +85,24 @@ inline const char* to_string(Dtype d) {
 // Integer formats run on the int8 pipeline; every float format runs at the f32 rate.
 inline bool uses_int_pipeline(Dtype d) { return d == Dtype::I8 || d == Dtype::I4; }
 
-enum class OpKind { DENSE, CONV2D, ATTENTION, SPMM, RECURRENT, ELEMENTWISE, NORM, EMBEDDING, PARTICLE, OPTIMIZER, COUNT };
+enum class OpKind { DENSE, CONV2D, ATTENTION, SPMM, RECURRENT, ELEMENTWISE, NORM, EMBEDDING, PARTICLE, OPTIMIZER, STREAM, CHASE, COUNT };
+
+// Compatibility mapping for the removed legacy Kernel enum. STREAM and CHASE are
+// hardware microbenchmarks, not semantic model operations; they map to ELEMENTWISE
+// and SPMM respectively only when a caller needs an OpKind representation.
+enum class LegacyKernel { Gemm, Conv, Gather, Recurrent, Pairwise, Stream, Chase };
+inline OpKind to_op_kind(LegacyKernel k) {
+    switch (k) {
+        case LegacyKernel::Gemm: return OpKind::DENSE;
+        case LegacyKernel::Conv: return OpKind::CONV2D;
+        case LegacyKernel::Gather: return OpKind::SPMM;
+        case LegacyKernel::Recurrent: return OpKind::RECURRENT;
+        case LegacyKernel::Pairwise: return OpKind::PARTICLE;
+        case LegacyKernel::Stream: return OpKind::STREAM;
+        case LegacyKernel::Chase: return OpKind::CHASE;
+    }
+    return OpKind::ELEMENTWISE;
+}
 constexpr int kOpKinds = (int)OpKind::COUNT;
 
 inline const char* to_string(OpKind k) {
@@ -96,6 +112,7 @@ inline const char* to_string(OpKind k) {
         case OpKind::RECURRENT: return "recurrent";   case OpKind::ELEMENTWISE: return "elementwise";
         case OpKind::NORM: return "norm";             case OpKind::EMBEDDING: return "embedding";
         case OpKind::PARTICLE: return "particle";     case OpKind::OPTIMIZER: return "optimizer";
+        case OpKind::STREAM: return "stream";         case OpKind::CHASE: return "chase";
         default: return "?";
     }
 }
@@ -460,7 +477,7 @@ using Config = std::map<std::string, double>;
 
 struct Tunable {
     std::string         name;
-    std::vector<double> values;          // the discrete candidates the advisor may try, ascending
+    std::vector<double> values;          // the supported workload parameter candidates, ascending
     bool                preserves_semantics = true;   // false: changes the maths (batch, precision, particle count)
     std::string        applied_at = "step";           // "step" | "epoch"
 };
@@ -479,9 +496,6 @@ struct Algorithm {
     std::string name;
     std::vector<Tunable> tunables;
     std::function<Workload(const Config&)> build;
-    // Result-preserving tunables are exhausted before result-changing ones (governor doc).
-    std::vector<const Tunable*> preserving() const { std::vector<const Tunable*> v; for (const auto& t : tunables) if (t.preserves_semantics) v.push_back(&t); return v; }
-    std::vector<const Tunable*> altering()   const { std::vector<const Tunable*> v; for (const auto& t : tunables) if (!t.preserves_semantics) v.push_back(&t); return v; }
 };
 
 // ─── Totals + memory ─────────────────────────────────────────────────────────
@@ -641,7 +655,7 @@ struct Prediction {
     bool   valid = false;                // false: the capability vector had no usable compute rate
     double step_s = std::numeric_limits<double>::quiet_NaN();
     double units_per_s = 0;
-    double rel_error = Calibration::kUncalibratedError;   // typical relative miss; the advisor reports this as the error range
+    double rel_error = Calibration::kUncalibratedError;   // typical relative miss; the profile reports this as the prediction error estimate
     Bound  dominant = Bound::COMPUTE;
     std::vector<LayerPrediction> layers;
     MemoryEstimate memory;
@@ -833,4 +847,4 @@ inline void to_json(Json& j, const Prediction& p, const char* key = "prediction"
     j.end_object();
 }
 
-}  // namespace tensorf::prof::wl
+}  // namespace tensorf::profile::wl

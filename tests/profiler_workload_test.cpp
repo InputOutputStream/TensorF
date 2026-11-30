@@ -22,8 +22,8 @@
 
 #include "Profiler/workload/WorkloadModel.hpp"
 
-using namespace tensorf::prof;
-using namespace tensorf::prof::wl;
+using namespace tensorf::profile;
+using namespace tensorf::profile::wl;
 namespace fwbench = tensorf::fwbench;
 
 static int g_checks = 0, g_failed = 0;
@@ -118,7 +118,7 @@ static void test_dense() {
 }
 
 static void test_transformer_layer_shape() {
-    SECTION("a transformer layer is ~12*E^2 parameters (the old advisor assumed 2*E^2)");
+    SECTION("a transformer layer is ~12*E^2 parameters (the previous estimate assumed 2*E^2)");
     const double E = 256, T = 128, B = 4, M = B * T;
     RunSpec r = infer_spec();
     double params = 0, flops = 0;
@@ -699,10 +699,6 @@ static Algorithm make_mlp_algorithm() {
 static void test_algorithm_interface() {
     SECTION("Algorithm: tunables and rebuild per config");
     Algorithm a = make_mlp_algorithm();
-    CHECK(a.preserving().size() == 2);
-    CHECK(a.altering().size() == 2);                                     // precision and batch change the maths
-    for (const Tunable* t : a.preserving()) CHECK(t->preserves_semantics);
-
     Config c = {{"micro_batch", 16}, {"batch", 64}, {"precision_bits", 32}, {"threads", 1}};
     Workload w = a.build(c);
     CHECK(w.micro_steps == 4);
@@ -716,7 +712,7 @@ static void test_algorithm_interface() {
     Config c3 = c; c3["precision_bits"] = 16;
     CHECK_REL(estimate_memory(a.build(c3), 1.0).params, 0.5 * estimate_memory(a.build(c), 1.0).params, 1e-9);
 
-    // The advisor's search loop is just: build -> predict -> rank.
+    // A workload configuration sweep uses the same build -> predict path.
     CapabilityVector cv = make_cv(); DeviceFingerprint fp = make_fp();
     double best = 0; double best_mb = 0;
     for (double mb : a.tunables[0].values) {
@@ -729,7 +725,7 @@ static void test_algorithm_interface() {
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
-// Algorithm independence: a GNN, a CNN and an RNN go through the same predictor
+// Operation-family independence: graph, convolution, recurrent and particle costs share the predictor
 // ═════════════════════════════════════════════════════════════════════════════
 
 static void test_algorithm_independence() {

@@ -12,7 +12,6 @@ anywhere `g++`/the NDK builds.
 | `FedCoordinator.hpp` | Server: sessions, cohorts, deadlines, exact dropout handling, JSON events |
 | `MobileClient.hpp` | Client: connect/backoff, SYNC, participation gate, fp16 upload, keeps undelivered updates |
 | `tests/fed_mobile_sim.cpp` | 35 loopback checks (also run clean under TSAN and ASAN+UBSAN) |
-| `tests/fed_mobile_server.cpp`, `fed_mobile_client.cpp` | CLI demo / phone smoke test |
 
 ## What it fixes compared with the legacy `Server.hpp`/`Client.hpp`
 
@@ -186,18 +185,12 @@ End to end (`scripts/fed_gcn_hetero_demo.sh`, 4 simulated phones with speeds 1.0
 
 ```bash
 make fed-mobile-test                      # transport simulation (35 checks) + task/strategy/partition tests
-make fed-mobile                           # fed_mobile_sim/_server/_client, fed_task_test, fed_gcn_baseline in bin/
-./bin/fed_mobile_server --list            # registered algorithms
-./bin/fed_mobile_server --algo gcn --opt data=Datasets/cora --min-clients 3 --rounds 30
-./bin/fed_mobile_client --algo gcn --id phoneA --opt data=Datasets/cora --opt parts=3 --opt part=0 --opt eval_full=1
-./scripts/download_datasets.sh cora ogbn-arxiv && ./scripts/fed_gcn_demo.sh 4 30 5 fedavg bfs      # full demo + baselines
-./scripts/fed_gcn_hetero_demo.sh capacity 20 5       # shards + METIS + heterogeneous devices (vs: equal)
+make fed-mobile                           # fed_mobile_sim, fed_task_test, fed_gcn_baseline in bin/
 sudo apt install libmetis-dev libscotch-dev           # optional partitioners; the Makefile auto-detects them
 ./bin/fed_partition_bench --data Datasets/cora --scores 95,80,40,15      # compare every compiled-in backend
 ```
-Android: `./scripts/run_android.sh` now also pushes and runs `fed_mobile_sim` on the device.
-`FED=1 ./scripts/run_android.sh` additionally runs a real phone↔host federation over USB
-(`adb reverse tcp:9740 tcp:9740`, no Wi-Fi needed). Gateway: `POST /api/jobs/fedserver` and `/api/jobs/fedclient` with `{"algo":"gcn","opts":{...},"strategy":"..."}`.
+Android: `./scripts/run_android.sh` pushes and runs `fed_mobile_sim` on the device.
+The standalone coordinator/client CLIs (`fed_mobile_server`, `fed_mobile_client`) and their gateway endpoints were removed.
 
 Security: no TLS. The token is an access check, not encryption — use a VPN/SSH tunnel off the LAN.
 The gateway now listens on 127.0.0.1 by default and refuses a non-loopback bind without `TENSORF_GATEWAY_TOKEN`.

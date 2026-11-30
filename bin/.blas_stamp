@@ -1,0 +1,1 @@
+shim   -O3 -march=native -fno-math-errno -fno-trapping-math 

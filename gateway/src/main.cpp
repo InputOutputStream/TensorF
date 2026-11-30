@@ -12,10 +12,6 @@
 //   POST /api/jobs/tests                   -> launch bin/basic_tests
 //   POST /api/jobs/gpt2                    -> launch bin/gpt2
 //   POST /api/jobs/smollm                  -> launch bin/smollm
-//   POST /api/jobs/server   {"port":N}     -> launch bin/server (federated)
-//   POST /api/jobs/client   {"host":..,"port":N} -> launch bin/client  (passed as --server/--port)
-//   POST /api/jobs/fedserver {"algo":"gcn","opts":{..},"strategy":"fedavgm:0.9","min_clients":N,"rounds":N,"port":N}
-//   POST /api/jobs/fedclient {"algo":"gcn","opts":{..},"host":..,"port":N,"id":..}   (any registered algorithm)
 //   POST /api/jobs/{id}/kill               -> SIGTERM the job
 //
 // WebSocket:
@@ -233,48 +229,6 @@ static http::response<http::string_body> route(const http::request<http::string_
             }
             if (path == "/api/jobs/smollm") {
                 return json_response(req, 200, launch_with_args("smollm", bin_path("smollm"), {}));
-            }
-
-            if (path == "/api/jobs/server") {
-                std::vector<std::string> default_args;
-                if (body.contains("port")) default_args = {"--port", std::to_string(body["port"].get<int>())};
-                return json_response(req, 200, launch_with_args("server", bin_path("server"), default_args));
-            }
-
-            // Distributed learning, algorithm-agnostic: {"algo":"gcn","opts":{"data":"Datasets/cora","hidden":16},
-            //   "strategy":"fedavgm:0.9","min_clients":3,"rounds":20,"port":9740}
-            auto add_opts = [&](std::vector<std::string>& a) {
-                if (body.contains("algo")) { a.push_back("--algo"); a.push_back(body["algo"].get<std::string>()); }
-                if (body.contains("opts") && body["opts"].is_object())
-                    for (auto it = body["opts"].begin(); it != body["opts"].end(); ++it) {
-                        std::string v = it.value().is_string() ? it.value().get<std::string>() : it.value().dump();
-                        a.push_back("--opt"); a.push_back(it.key() + "=" + v);
-                    }
-            };
-            if (path == "/api/jobs/fedserver") {
-                std::vector<std::string> a; add_opts(a);
-                for (auto& [k, flag] : std::vector<std::pair<std::string, std::string>>{{"port","--port"},{"enroll_grace_ms","--enroll-grace-ms"},{"min_clients","--min-clients"},{"max_clients","--max-clients"},{"rounds","--rounds"},{"deadline_ms","--deadline-ms"},{"params","--params"}})
-                    if (body.contains(k)) { a.push_back(flag); a.push_back(std::to_string(body[k].get<long long>())); }
-                if (body.contains("strategy")) { a.push_back("--strategy"); a.push_back(body["strategy"].get<std::string>()); }
-                return json_response(req, 200, launch_with_args("fedserver", bin_path("fed_mobile_server"), a));
-            }
-            if (path == "/api/jobs/fedclient") {
-                std::vector<std::string> a; add_opts(a);
-                if (body.contains("host")) { a.push_back("--server"); a.push_back(body["host"].get<std::string>()); }
-                if (body.contains("port")) { a.push_back("--port"); a.push_back(std::to_string(body["port"].get<int>())); }
-                if (body.contains("id"))   { a.push_back("--id");   a.push_back(body["id"].get<std::string>()); }
-                if (body.contains("rounds")) { a.push_back("--rounds"); a.push_back(std::to_string(body["rounds"].get<long long>())); }
-                if (body.contains("params")) { a.push_back("--params"); a.push_back(std::to_string(body["params"].get<long long>())); }
-                if (body.contains("score"))  { a.push_back("--score");  a.push_back(std::to_string(body["score"].get<double>())); }
-                if (body.contains("mem_mb")) { a.push_back("--mem-mb"); a.push_back(std::to_string(body["mem_mb"].get<long long>())); }
-                return json_response(req, 200, launch_with_args("fedclient", bin_path("fed_mobile_client"), a));
-            }
-
-            if (path == "/api/jobs/client") {
-                std::vector<std::string> default_args;
-                if (body.contains("host")) { default_args.push_back("--server"); default_args.push_back(body["host"].get<std::string>()); }
-                if (body.contains("port")) { default_args.push_back("--port"); default_args.push_back(std::to_string(body["port"].get<int>())); }
-                return json_response(req, 200, launch_with_args("client", bin_path("client"), default_args));
             }
         }
 
