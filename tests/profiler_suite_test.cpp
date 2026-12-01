@@ -120,7 +120,7 @@ static void test_full_live(bool quick) {
     CHECK(p.stage("device")->status == "ok");
     for (const auto& s : p.stages) if (s.status != "ok") CHECK(!s.note.empty());
 
-    if (!p.stopped_reason.empty()) { std::printf("  (profile stopped: %s; skipping value checks)\n", p.stopped_reason.c_str()); return; }
+    if (!p.stopped_reason.empty()) { tensorf::profile::note_thermal_skip("suite live run", p.stopped_reason); return; }
     CHECK(p.stage("capability")->status == "ok" && p.have_capability);
     CHECK(p.stage("validation")->status == "ok" && p.have_probe);
     CHECK(p.calibration() != nullptr);
@@ -146,6 +146,7 @@ int main(int argc, char** argv) {
     test_hot_device();
     test_budgets();
     test_full_live(quick);
+    tensorf::profile::report_thermal_skips();
     std::printf("\n%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

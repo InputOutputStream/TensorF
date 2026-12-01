@@ -811,7 +811,7 @@ static void test_live(bool quick) {
     DeviceFingerprint fp = detect_device();
     SuiteConfig cfg; cfg.time_budget_s = 14.0; cfg.run_sustained = false;   // a slow 1-core VM needs ~9 s for the other phases
     CapabilityVector cv = CapabilitySuite(cfg).run(fp);
-    if (!cv.stopped_reason.empty()) { std::printf("  (capability run stopped: %s; skipping)\n", cv.stopped_reason.c_str()); return; }
+    if (!cv.stopped_reason.empty()) { tensorf::profile::note_thermal_skip("workload live run", cv.stopped_reason); return; }
     Workload w = make_mlp_algorithm().build({{"micro_batch", 32}, {"batch", 64}});
     Prediction p = predict(w, fp, cv);
     CHECK(p.valid);
@@ -852,6 +852,7 @@ int main(int argc, char** argv) {
     test_algorithm_independence();
     test_json();
     test_live(quick);
+    tensorf::profile::report_thermal_skips();
     std::printf("\n%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

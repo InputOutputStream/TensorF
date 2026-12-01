@@ -362,7 +362,10 @@ private:
 //   1. code:        SuiteConfig::stop_cpu_c / stop_battery_c / max_rise_c, or ProfileOptions::thermal
 //   2. command line: --max-temp=65   --max-battery-temp=45   --max-rise=15      (parse_thermal_args, below)
 //   3. environment:  TENSORF_MAX_TEMP_C, TENSORF_MAX_BATTERY_TEMP_C, TENSORF_MAX_RISE_C
-// A value <= 0 for --max-temp / --max-rise disables that check; --no-thermal-guard disables all three.
+// A value <= 0 for --max-temp / --max-rise disables that check. The whole guard is one switch:
+//   --thermal-guard=off  (same as --no-thermal-guard)   --thermal-guard=on     TENSORF_THERMAL_GUARD=off|on
+// With the guard ON (the default) a hot device stops a profile and tests that need a live measurement are SKIPPED
+// (counted and listed in the test summary). With it OFF nothing is stopped for heat: results may be thermally throttled.
 struct ThermalLimits {
     double cpu_c     = 60.0;     // hottest non-battery zone
     double battery_c = 60.0;     // battery temperature while discharging
@@ -392,6 +395,9 @@ inline ThermalLimits& thermal_limits() {
         detail_thermal::env_double("TENSORF_MAX_TEMP_C", l.cpu_c);
         detail_thermal::env_double("TENSORF_MAX_BATTERY_TEMP_C", l.battery_c);
         detail_thermal::env_double("TENSORF_MAX_RISE_C", l.rise_c);
+        if (const char* g = std::getenv("TENSORF_THERMAL_GUARD"))
+            if (!std::strcmp(g, "off") || !std::strcmp(g, "0") || !std::strcmp(g, "false"))
+                l.cpu_c = l.battery_c = l.rise_c = std::numeric_limits<double>::infinity();
         return l;
     }();
     return t;
@@ -414,7 +420,9 @@ inline int parse_thermal_args(int& argc, char** argv) {
             if (a[n] == '\0') { target = &t; val = (i + 1 < argc) ? argv[++i] : nullptr; return true; }
             return false;
         };
-        if (std::strcmp(a, "--no-thermal-guard") == 0) { L.cpu_c = L.battery_c = L.rise_c = inf; ++consumed; continue; }
+        if (std::strcmp(a, "--no-thermal-guard") == 0 || std::strcmp(a, "--thermal-guard=off") == 0) {
+            L.cpu_c = L.battery_c = L.rise_c = inf; ++consumed; continue; }
+        if (std::strcmp(a, "--thermal-guard=on") == 0) { L = ThermalLimits{}; ++consumed; continue; }
         if (match("--max-temp", L.cpu_c) || match("--max-battery-temp", L.battery_c) || match("--max-rise", L.rise_c)) {
             double d;
             if (detail_thermal::parse_double(val, d)) *target = d > 0 ? d : inf;
@@ -425,6 +433,20 @@ inline int parse_thermal_args(int& argc, char** argv) {
     }
     argc = out; if (argc >= 0) argv[argc] = nullptr;
     return consumed;
+}
+
+// Tests call this where a live measurement was skipped because the guard stopped it, so a hot machine shows up in the
+// summary instead of looking like a clean pass.
+inline std::vector<std::string>& thermal_skips() { static std::vector<std::string> v; return v; }
+inline void note_thermal_skip(const std::string& what, const std::string& why) {
+    thermal_skips().push_back(what + ": " + why);
+    std::printf("  SKIPPED %s (%s)\n", what.c_str(), why.c_str());
+}
+inline void report_thermal_skips() {
+    if (thermal_skips().empty()) return;
+    std::printf("\n%zu live section(s) SKIPPED because the device was too hot; value checks did not run:\n", thermal_skips().size());
+    for (const auto& x : thermal_skips()) std::printf("  - %s\n", x.c_str());
+    std::printf("Let it cool, or rerun with --thermal-guard=off (or TENSORF_THERMAL_GUARD=off).\n");
 }
 
 }  // namespace tensorf::profile

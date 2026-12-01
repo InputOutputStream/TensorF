@@ -456,7 +456,7 @@ static void test_real_probe_live(bool quick) {
     DeviceFingerprint fp = detect_device();
     SuiteConfig sc; sc.time_budget_s = 14.0; sc.run_sustained = false;
     CapabilityVector cv = CapabilitySuite(sc).run(fp);
-    if (!cv.stopped_reason.empty()) { std::printf("  (capability run stopped: %s; skipping)\n", cv.stopped_reason.c_str()); return; }
+    if (!cv.stopped_reason.empty()) { tensorf::profile::note_thermal_skip("probe live run", cv.stopped_reason); return; }
     ProbeConfig cfg; cfg.time_budget_s = 40;
     ProbeReport r = run_probe(fp, cv, cfg);
     print_report(r);
@@ -485,6 +485,7 @@ int main(int argc, char** argv) {
     test_reference_steps_execute();
     test_real_probe_mechanics();
     test_real_probe_live(quick);
+    tensorf::profile::report_thermal_skips();
     std::printf("\n%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }
