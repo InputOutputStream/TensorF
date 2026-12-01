@@ -16,7 +16,7 @@
  *   dependent_*     serial FMA chain + recurrent cell                (RNN)
  *   nbody           O(N^2) pair interactions                         (particles)
  *   overheads       thread spawn, pool barrier, tiny-op floor        (small-model regimes)
- *   thread_scaling  weak scaling per core class                      (OMP_NUM_THREADS advice)
+ *   thread_scaling  weak scaling per core class                      (OMP_NUM_THREADS scaling data)
  *   sync_gemm       barrier-paced GEMM: does mixing core classes hurt?
  *   sustained       fixed-length run reported in 1 s windows         (throttling)
  *
@@ -53,7 +53,7 @@
 #include "Profiler/core/ProfilerCommon.hpp"
 #include "tensorf_blas.h"      // the framework's BLAS backend (OpenBLAS / shim); see framework_gemm below
 
-namespace tensorf::prof::kernels {
+namespace tensorf::profile::kernels {
 
 // ─── Memory + threading helpers ──────────────────────────────────────────────
 
@@ -945,4 +945,4 @@ inline SustainedResult sustained_gemm(int threads, const std::vector<int>& cpus,
     return sr;
 }
 
-}  // namespace tensorf::prof::kernels
+}  // namespace tensorf::profile::kernels

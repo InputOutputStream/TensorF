@@ -16,7 +16,7 @@
 #include <cstring>
 #include <set>
 #include <thread>
-#include "Profiler/capability/DeviceBenchmark.hpp"
+#include "Profiler/capability/CapabilitySuite.hpp"
 #include "Profiler/capability/FrameworkBench.hpp"
 
 using namespace tensorf::fwbench;
@@ -148,16 +148,16 @@ static void t_pin() {
 }
 
 static void t_integration() {
-    // The old profiler stack carries the framework profile and the cost model reads it.
-    auto fp = tensorf::profile::collect();
-    auto cfg = tensorf::profile::BenchConfig::quick();
-    cfg.sustained_seconds = 0.5;
-    auto P = tensorf::profile::run_device_benchmark(fp, cfg);
-    CHECK(P.fw.usable() && P.fw.backend == backend_name());
-    CHECK(P.sustained_via_framework == (P.sustained.ran && P.fw.usable()));
-    const std::string js = P.to_json();
+    // The capability suite carries the framework profile and the cost model reads it.
+    auto fp = tensorf::profile::detect_device();
+    tensorf::profile::SuiteConfig cfg;
+    cfg.run_sustained = false;
+    cfg.time_budget_s = 8;
+    auto cv = tensorf::profile::CapabilitySuite(cfg).run(fp);
+    CHECK(cv.fw.usable() && cv.fw.backend == backend_name());
+    CHECK(cv.blas_backend == cv.fw.backend);
+    const std::string js = tensorf::profile::suite_to_json(fp, cv);
     CHECK(js.find("\"framework\"") != std::string::npos && js.find("\"backend\"") != std::string::npos);
-    CHECK(P.summary().find("fw gemm") != std::string::npos);
 }
 
 int main() {

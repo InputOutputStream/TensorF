@@ -29,8 +29,8 @@
 
 #include "Profiler/workload/WorkloadProbe.hpp"
 
-using namespace tensorf::prof;
-using namespace tensorf::prof::wl;
+using namespace tensorf::profile;
+using namespace tensorf::profile::wl;
 namespace fs = std::filesystem;
 
 static int g_checks = 0, g_failed = 0;
@@ -456,7 +456,7 @@ static void test_real_probe_live(bool quick) {
     DeviceFingerprint fp = detect_device();
     SuiteConfig sc; sc.time_budget_s = 14.0; sc.run_sustained = false;
     CapabilityVector cv = CapabilitySuite(sc).run(fp);
-    if (!cv.stopped_reason.empty()) { std::printf("  (capability run stopped: %s; skipping)\n", cv.stopped_reason.c_str()); return; }
+    if (!cv.stopped_reason.empty()) { tensorf::profile::note_thermal_skip("probe live run", cv.stopped_reason); return; }
     ProbeConfig cfg; cfg.time_budget_s = 40;
     ProbeReport r = run_probe(fp, cv, cfg);
     print_report(r);
@@ -472,7 +472,7 @@ static void test_real_probe_live(bool quick) {
 }
 
 int main(int argc, char** argv) {
-    tensorf::prof::parse_thermal_args(argc, argv);   // --max-temp=65 etc. apply to the live runs only
+    tensorf::profile::parse_thermal_args(argc, argv);   // --max-temp=65 etc. apply to the live runs only
     const bool quick = argc > 1 && std::strcmp(argv[1], "--quick") == 0;
     test_recovers_known_factor();
     test_per_kind_factors_and_fallback();
@@ -485,6 +485,7 @@ int main(int argc, char** argv) {
     test_reference_steps_execute();
     test_real_probe_mechanics();
     test_real_probe_live(quick);
+    tensorf::profile::report_thermal_skips();
     std::printf("\n%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

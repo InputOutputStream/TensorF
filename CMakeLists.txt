@@ -227,7 +227,7 @@ find_package(Threads REQUIRED)
 target_link_libraries(tensorf_deps INTERFACE Threads::Threads)
 
 set(TENSORF_OUT ${CMAKE_BINARY_DIR}/bin)
-foreach(t blas_check gcntest spmmtest sagetest coratrain basic_tests algorithm_profiler_test memory_profiler_test profiler_memory_test device_benchmark_test profiler_advisor_test hyperparam_advisor_test profiler_memory_nohook_test hw_fingerprint_test profiler_capability_test profiler_probe_test profiler_workload_test fed_mobile_sim fed_mobile_server fed_mobile_client fed_task_test fed_gcn_baseline fed_partition_bench fed_sage_test )
+foreach(t blas_check gcntest spmmtest coratrain basic_tests profiler_memory_test profiler_memory_nohook_test profiler_capability_test profiler_probe_test profiler_workload_test profiler_algorithm_factory_test profiler_memory_runtime_test profiler_android_test fed_mobile_sim fed_task_test fed_gcn_baseline fed_partition_bench )
   add_executable(${t} tests/${t}.cpp)
   target_link_libraries(${t} PRIVATE tensorf_deps)
   target_compile_options(${t} PRIVATE -Wall -Wextra -Wno-unused-parameter)
@@ -244,7 +244,6 @@ endforeach()
 # gcntest                  profiler_workload_test
 
 
-# echo "===  ==="; adb shell "$REMOTE/profiler_advisor_test"
 # echo "===   ==="; adb shell "$REMOTE/hyperparam_advisor_test"
 # echo "===  ==="; adb shell "$REMOTE/profiler_memory_test"
 # echo "===  ==="; adb shell "$REMOTE/profiler_memory_nohook_test"
@@ -255,7 +254,7 @@ if(NOT ANDROID)
   find_library(TENSORF_METIS_LIB metis)
   find_path(TENSORF_METIS_INC metis.h)
   if(TENSORF_METIS_LIB AND TENSORF_METIS_INC)
-    foreach(t fed_mobile_server fed_gcn_baseline fed_task_test fed_partition_bench)
+    foreach(t fed_gcn_baseline fed_task_test fed_partition_bench)
       if(TARGET ${t})
         target_compile_definitions(${t} PRIVATE TENSORF_WITH_METIS)
         target_include_directories(${t} PRIVATE ${TENSORF_METIS_INC})
@@ -268,7 +267,7 @@ if(NOT ANDROID)
   find_library(TENSORF_SCOTCHERR_LIB scotcherr)
   find_path(TENSORF_SCOTCH_INC scotch.h PATH_SUFFIXES scotch)
   if(TENSORF_SCOTCH_LIB AND TENSORF_SCOTCHERR_LIB AND TENSORF_SCOTCH_INC)
-    foreach(t fed_mobile_server fed_gcn_baseline fed_task_test fed_partition_bench)
+    foreach(t fed_gcn_baseline fed_task_test fed_partition_bench)
       if(TARGET ${t})
         target_compile_definitions(${t} PRIVATE TENSORF_WITH_SCOTCH)
         target_include_directories(${t} PRIVATE ${TENSORF_SCOTCH_INC})

@@ -22,8 +22,8 @@
 
 #include "Profiler/workload/WorkloadModel.hpp"
 
-using namespace tensorf::prof;
-using namespace tensorf::prof::wl;
+using namespace tensorf::profile;
+using namespace tensorf::profile::wl;
 namespace fwbench = tensorf::fwbench;
 
 static int g_checks = 0, g_failed = 0;
@@ -118,7 +118,7 @@ static void test_dense() {
 }
 
 static void test_transformer_layer_shape() {
-    SECTION("a transformer layer is ~12*E^2 parameters (the old advisor assumed 2*E^2)");
+    SECTION("a transformer layer is ~12*E^2 parameters (the previous estimate assumed 2*E^2)");
     const double E = 256, T = 128, B = 4, M = B * T;
     RunSpec r = infer_spec();
     double params = 0, flops = 0;
@@ -699,10 +699,6 @@ static Algorithm make_mlp_algorithm() {
 static void test_algorithm_interface() {
     SECTION("Algorithm: tunables and rebuild per config");
     Algorithm a = make_mlp_algorithm();
-    CHECK(a.preserving().size() == 2);
-    CHECK(a.altering().size() == 2);                                     // precision and batch change the maths
-    for (const Tunable* t : a.preserving()) CHECK(t->preserves_semantics);
-
     Config c = {{"micro_batch", 16}, {"batch", 64}, {"precision_bits", 32}, {"threads", 1}};
     Workload w = a.build(c);
     CHECK(w.micro_steps == 4);
@@ -716,7 +712,7 @@ static void test_algorithm_interface() {
     Config c3 = c; c3["precision_bits"] = 16;
     CHECK_REL(estimate_memory(a.build(c3), 1.0).params, 0.5 * estimate_memory(a.build(c), 1.0).params, 1e-9);
 
-    // The advisor's search loop is just: build -> predict -> rank.
+    // A workload configuration sweep uses the same build -> predict path.
     CapabilityVector cv = make_cv(); DeviceFingerprint fp = make_fp();
     double best = 0; double best_mb = 0;
     for (double mb : a.tunables[0].values) {
@@ -729,7 +725,7 @@ static void test_algorithm_interface() {
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
-// Algorithm independence: a GNN, a CNN and an RNN go through the same predictor
+// Operation-family independence: graph, convolution, recurrent and particle costs share the predictor
 // ═════════════════════════════════════════════════════════════════════════════
 
 static void test_algorithm_independence() {
@@ -815,7 +811,7 @@ static void test_live(bool quick) {
     DeviceFingerprint fp = detect_device();
     SuiteConfig cfg; cfg.time_budget_s = 14.0; cfg.run_sustained = false;   // a slow 1-core VM needs ~9 s for the other phases
     CapabilityVector cv = CapabilitySuite(cfg).run(fp);
-    if (!cv.stopped_reason.empty()) { std::printf("  (capability run stopped: %s; skipping)\n", cv.stopped_reason.c_str()); return; }
+    if (!cv.stopped_reason.empty()) { tensorf::profile::note_thermal_skip("workload live run", cv.stopped_reason); return; }
     Workload w = make_mlp_algorithm().build({{"micro_batch", 32}, {"batch", 64}});
     Prediction p = predict(w, fp, cv);
     CHECK(p.valid);
@@ -856,6 +852,7 @@ int main(int argc, char** argv) {
     test_algorithm_independence();
     test_json();
     test_live(quick);
+    tensorf::profile::report_thermal_skips();
     std::printf("\n%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

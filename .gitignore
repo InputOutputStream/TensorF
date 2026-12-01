@@ -80,4 +80,7 @@ Datasets/
 Dataset/
 MNIST_CSV/
 Models/
-SLM/
+SLM/bin/
+build-android-*/
+bin/
+build-android-*/

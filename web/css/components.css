@@ -286,6 +286,6 @@
 .flag-row label { font-weight:bold; }
 .flag-row .help { font-size:0.8rem; color:var(--text-faint); }
 .results-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:0.5rem; }
-.advisor-box, .memory-box { border:1px solid var(--line); padding:1rem; margin:1rem 0; background:var(--bg-raised); }
+.memory-box { border:1px solid var(--line); padding:1rem; margin:1rem 0; background:var(--bg-raised); }
 .test-section { margin:0.5rem 0; }
 .chart-error { color:var(--red); padding:2rem; text-align:center; }

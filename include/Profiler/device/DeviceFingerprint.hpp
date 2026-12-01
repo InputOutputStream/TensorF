@@ -37,8 +37,10 @@
 #include <initializer_list>
 #include <map>
 #include <set>
+#include <sstream>
 #include <string>
 #include <thread>
+#include <cmath>
 #include <vector>
 
 #include "Profiler/core/ProfilerCommon.hpp"
@@ -46,10 +48,11 @@
 #if defined(__linux__)
 #include <dirent.h>
 #include <sys/utsname.h>
+#include <sched.h>
 #include <unistd.h>
 #endif
 
-namespace tensorf::prof {
+namespace tensorf::profile {
 
 // ─── Enums ───────────────────────────────────────────────────────────────────
 
@@ -131,15 +134,20 @@ struct CoreCluster {
     uint64_t         l2_bytes = 0;    // per cache instance
     int              l2_sharers = 1;  // logical CPUs sharing one L2 instance
     uint64_t         l3_bytes = 0;    // per cache instance (shared)
+    std::vector<CacheLevel> caches;  // line size, associativity and sharing details when sysfs exposes them
 };
 
 struct MemoryLimits {
     uint64_t total_bytes = 0;
     uint64_t available_bytes = 0;      // MemAvailable: what we could get without swapping others out
     uint64_t swap_total_bytes = 0;
+    uint64_t swap_free_bytes = 0;
+    bool swap_is_zram = false;
     uint64_t cgroup_limit_bytes = 0;   // 0 = unlimited / not found
     uint64_t cgroup_usage_bytes = 0;
-    uint64_t kernel_reserve_bytes = 0; // vm.min_free_kbytes: the floor the kernel/LMK defends
+    uint64_t kernel_reserve_bytes = 0; // vm.min_free_kbytes: the floor the kernel defends
+    uint64_t lmk_min_free_bytes = 0;    // Android lowmemorykiller minfree, last tier when exposed
+    std::optional<double> psi_some_avg10; // memory pressure stall percentage
     bool     low_ram_device = false;   // heuristic: < 3 GiB total
     // The number every memory-fit decision should use. Never total RAM.
     uint64_t safe_budget_bytes = 0;
@@ -175,7 +183,8 @@ struct DeviceFingerprint {
     std::string microarch;            // "zen4", "intel_alder_lake", "cortex-a78+cortex-a55", ...
     std::string kernel, os_release, compiler, compile_target;
 
-    int logical_cpus  = 0;            // online
+    int logical_cpus  = 0;            // online CPUs visible in sysfs
+    int usable_threads = 1;           // min(online, affinity, cgroup cpuset and CPU quota)
     int physical_cores = 0;
     std::vector<CoreCluster> clusters;   // sorted: strongest class first
     bool hybrid() const { return clusters.size() > 1; }
@@ -462,8 +471,15 @@ inline uint64_t compute_safe_budget(const MemoryLimits& m) {
         const uint64_t cg = m.cgroup_limit_bytes > m.cgroup_usage_bytes ? m.cgroup_limit_bytes - m.cgroup_usage_bytes : 0;
         headroom = headroom == 0 ? cg : std::min(headroom, cg);
     }
-    const uint64_t scaled = (uint64_t)((double)headroom * 0.8);
-    return scaled > m.kernel_reserve_bytes ? scaled - m.kernel_reserve_bytes : 0;
+    uint64_t reserve = m.kernel_reserve_bytes;
+    if (m.lmk_min_free_bytes) reserve = std::max(reserve, m.lmk_min_free_bytes * 2);
+    double fraction = 0.8;
+    if (m.psi_some_avg10) {
+        if (*m.psi_some_avg10 >= 25.0) fraction = 0.0;
+        else if (*m.psi_some_avg10 >= 10.0) fraction *= 0.5;
+    }
+    const uint64_t scaled = static_cast<uint64_t>(double(headroom) * fraction);
+    return scaled > reserve ? scaled - reserve : 0;
 }
 
 // ─── Linux / Android adapter ─────────────────────────────────────────────────
@@ -502,6 +518,36 @@ inline std::vector<int> online_cpus(const std::string& root, int fallback_count)
     return cpus;
 }
 
+inline int usable_thread_count(const std::string& root, int online_count) {
+    int usable = std::max(1, online_count);
+#if defined(__linux__)
+    cpu_set_t affinity; CPU_ZERO(&affinity);
+    if (sched_getaffinity(0, sizeof(affinity), &affinity) == 0) {
+        const int count = CPU_COUNT(&affinity);
+        if (count > 0) usable = std::min(usable, count);
+    }
+#endif
+    std::string cpuset = read_trim(root + "/sys/fs/cgroup/cpuset.cpus.effective");
+    if (cpuset.empty()) cpuset = read_trim(root + "/sys/fs/cgroup/cpuset/cpuset.cpus");
+    if (!cpuset.empty()) {
+        const int count = static_cast<int>(parse_cpu_list(cpuset).size());
+        if (count > 0) usable = std::min(usable, count);
+    }
+    auto quota_threads = [](const std::string& quota_text, const std::string& period_text) -> int {
+        uint64_t quota = 0, period = 0;
+        if (!parse_u64(quota_text, quota) || !parse_u64(period_text, period) || quota == 0 || period == 0) return 0;
+        return std::max(1, static_cast<int>(std::ceil(static_cast<double>(quota) / static_cast<double>(period))));
+    };
+    std::istringstream cpu_max(read_trim(root + "/sys/fs/cgroup/cpu.max"));
+    std::string quota_text, period_text; cpu_max >> quota_text >> period_text;
+    int quota = 0;
+    if (!quota_text.empty() && !period_text.empty() && quota_text != "max") quota = quota_threads(quota_text, period_text);
+    if (!quota) quota = quota_threads(read_trim(root + "/sys/fs/cgroup/cpu/cpu.cfs_quota_us"),
+                                      read_trim(root + "/sys/fs/cgroup/cpu/cpu.cfs_period_us"));
+    if (quota > 0) usable = std::min(usable, quota);
+    return std::max(1, usable);
+}
+
 inline MemoryLimits read_memory(const std::string& root) {
     MemoryLimits m;
     const std::string mi = read_file(root + "/proc/meminfo");
@@ -513,6 +559,30 @@ inline MemoryLimits read_memory(const std::string& root) {
         m.available_bytes = (kb + cached) * 1024;
     }
     if (meminfo_kb(mi, "SwapTotal", kb)) m.swap_total_bytes = kb * 1024;
+    if (meminfo_kb(mi, "SwapFree", kb)) m.swap_free_bytes = kb * 1024;
+    uint64_t zram_bytes = 0;
+    m.swap_is_zram = parse_u64(read_trim(root + "/sys/block/zram0/disksize"), zram_bytes) && zram_bytes > 0;
+
+    // Memory pressure stall information (PSI), when the kernel exposes it.
+    const std::string psi = read_file(root + "/proc/pressure/memory");
+    for (const auto& line : split_lines(psi)) if (starts_with(trim(line), "some ")) {
+        const size_t at = line.find("avg10=");
+        if (at != std::string::npos) { double value = 0; if (parse_double(line.substr(at + 6), value)) m.psi_some_avg10 = value; }
+    }
+
+    // Android LMK minfree is a comma-separated list of page counts; the final tier is the strictest reserve.
+    const std::string minfree = read_trim(root + "/sys/module/lowmemorykiller/parameters/minfree");
+    if (!minfree.empty()) {
+        const auto values = split(minfree, ','); uint64_t last_pages = 0;
+        for (const auto& value : values) { uint64_t parsed = 0; if (parse_u64(value, parsed)) last_pages = parsed; }
+        if (last_pages) {
+            uint64_t page_bytes = 4096;
+#if defined(__linux__) && defined(_SC_PAGESIZE)
+            if (root.empty()) { const long page = sysconf(_SC_PAGESIZE); if (page > 0) page_bytes = static_cast<uint64_t>(page); }
+#endif
+            m.lmk_min_free_bytes = last_pages * page_bytes;
+        }
+    }
 
     // cgroup v2 first, then v1.
     uint64_t lim = parse_cgroup_limit(read_file(root + "/sys/fs/cgroup/memory.max"));
@@ -700,7 +770,7 @@ inline DeviceFingerprint detect_device_linux(const std::string& root = "") {
     DeviceFingerprint fp;
     using namespace linux_adapter;
 
-    fp.os   = tensorf::prof::linux_adapter::is_android(root) ? OS::Android : OS::Linux;
+    fp.os   = tensorf::profile::linux_adapter::is_android(root) ? OS::Android : OS::Linux;
     fp.arch = compiled_arch();
     fp.compiler = 
 #if defined(__VERSION__)
@@ -805,8 +875,9 @@ inline DeviceFingerprint detect_device_linux(const std::string& root = "") {
         cl.capacity       = cap;
         cl.part_name      = g.front().part;
 
-        // Caches from the first CPU of the cluster.
-        for (const CacheLevel& c : read_caches(root, cl.cpus.front())) {
+        // Caches from the first CPU of the cluster. Preserve full cache metadata as well as summary sizes.
+        cl.caches = read_caches(root, cl.cpus.front());
+        for (const CacheLevel& c : cl.caches) {
             if (c.type == "Instruction") continue;
             if (c.level == 1 && cl.l1d_bytes == 0) cl.l1d_bytes = c.size_bytes;
             else if (c.level == 2 && cl.l2_bytes == 0) { cl.l2_bytes = c.size_bytes; cl.l2_sharers = std::max<int>(1, (int)c.shared_cpus.size()); }
@@ -868,7 +939,8 @@ inline void to_json(Json& j, const DeviceFingerprint& fp, const char* key = "dev
     j.str("os", to_string(fp.os)).str("arch", to_string(fp.arch)).str("vendor", to_string(fp.vendor));
     j.str("model", fp.model_name).str("microarch", fp.microarch).str("kernel", fp.kernel);
     j.str("os_release", fp.os_release).str("compile_target", fp.compile_target);
-    j.integer("logical_cpus", fp.logical_cpus).integer("physical_cores", fp.physical_cores);
+    j.integer("logical_cpus", fp.logical_cpus).integer("usable_threads", fp.usable_threads)
+     .integer("physical_cores", fp.physical_cores);
     j.str("simd", fp.simd.summary());
     j.begin_array("clusters");
     for (const auto& c : fp.clusters) {
@@ -877,12 +949,24 @@ inline void to_json(Json& j, const DeviceFingerprint& fp, const char* key = "dev
         j.integer("cpus", (int64_t)c.cpus.size()).integer("physical_cores", c.physical_cores);
         j.num("max_freq_mhz", c.max_freq_mhz).integer("capacity", c.capacity);
         j.uinteger("l1d", c.l1d_bytes).uinteger("l2", c.l2_bytes).integer("l2_sharers", c.l2_sharers).uinteger("l3", c.l3_bytes);
+        j.begin_array("caches");
+        for (const auto& cache : c.caches) {
+            j.begin_object().integer("level", cache.level).str("type", cache.type).uinteger("size_bytes", cache.size_bytes)
+             .integer("line_bytes", cache.line_bytes).integer("ways", cache.ways);
+            j.begin_array("shared_cpus"); for (int cpu : cache.shared_cpus) j.integer(nullptr, cpu); j.end_array();
+            j.end_object();
+        }
+        j.end_array();
         j.end_object();
     }
     j.end_array();
     j.begin_object("memory");
     j.uinteger("total", fp.memory.total_bytes).uinteger("available", fp.memory.available_bytes);
-    j.uinteger("cgroup_limit", fp.memory.cgroup_limit_bytes).uinteger("kernel_reserve", fp.memory.kernel_reserve_bytes);
+    j.uinteger("swap_total", fp.memory.swap_total_bytes).uinteger("swap_free", fp.memory.swap_free_bytes)
+     .boolean("swap_is_zram", fp.memory.swap_is_zram)
+     .uinteger("cgroup_limit", fp.memory.cgroup_limit_bytes).uinteger("cgroup_usage", fp.memory.cgroup_usage_bytes)
+     .uinteger("kernel_reserve", fp.memory.kernel_reserve_bytes).uinteger("lmk_min_free", fp.memory.lmk_min_free_bytes);
+    if (fp.memory.psi_some_avg10) j.num("psi_some_avg10", *fp.memory.psi_some_avg10);
     j.boolean("low_ram_device", fp.memory.low_ram_device).uinteger("safe_budget", fp.memory.safe_budget_bytes);
     j.end_object();
     j.begin_array("storage");
@@ -901,4 +985,4 @@ inline void to_json(Json& j, const DeviceFingerprint& fp, const char* key = "dev
     j.end_object();
 }
 
-}  // namespace tensorf::prof
+}  // namespace tensorf::profile

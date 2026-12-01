@@ -31,9 +31,9 @@
 #include <random>
 #include <thread>
 
-using namespace tensorf::prof;
-using namespace tensorf::prof::mem;
-namespace wl = tensorf::prof::wl;
+using namespace tensorf::profile;
+using namespace tensorf::profile::mem;
+namespace wl = tensorf::profile::wl;
 namespace fs = std::filesystem;
 
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)

@@ -1,159 +1,155 @@
-# TensorF profiler suite (rewrite)
+# TensorF Profiler — mobile-first architecture
 
-Replaces the old `Profiler.hpp` / `BenchmarkRunner.hpp` / `HyperparamAdvisor.hpp` pipeline, which benchmarked one
-operation (dense matmul) and let one function pick a whole transformer. The new suite measures what a device can
-do across workload classes, checks its own predictions against real ops, and advises only on the tunables an
-algorithm declares. It never chooses a model size.
+The active profiler API is under `tensorf::profile`. The umbrella include is
+`Profiler/Profiler.hpp`; the orchestrator is `Profiler/ProfilerSuite.hpp`.
 
-## Layers
+## Active components
 
-| Layer | Header | What it does |
+| Area | Header | Responsibility |
 |---|---|---|
-| device | `DeviceFingerprint.hpp` | Facts only. Core classes by capacity/frequency, per-cluster caches, SIMD, safe memory budget (available RAM, cgroup, kernel reserve; never total RAM), thermal and battery sensors. Reads `/proc` and `/sys` directly; no `lscpu`, `dmidecode`, `popen`. |
-| capability | `CapabilityKernels.hpp`, `CapabilitySuite.hpp` | Roofline-style kernels: GEMM (square, skinny, f64, int8), conv, STREAM-style bandwidth by thread count, single-cycle pointer chase L1..DRAM, power-law gather, dependent chain, n-body, fork-join and per-op overhead, per-core-class scaling, optional sustained run. Output is a **vector**, with a time budget and a thermal stop. |
-| workload model | `WorkloadModel.hpp` | Layer cost library (dense, conv2d, attention, spmm, recurrent, elementwise, norm, embedding, particles, optimizer), `Algorithm` = factory + tunables, `predict()`, activation checkpointing, `Calibration`. |
-| validation | `WorkloadProbe.hpp` | Runs 14 real `Matrix`/`Tensor` cases, fits `Calibration`, reports **leave-one-out** error. |
-| memory | `TensorAccounting.hpp` | Allocation hook (live/peak by category), autograd graph census, `VmHWM` process peak, measured overhead factor. |
-| advice | `Advisor.hpp` | Searches declared tunables; reports config, predicted time/memory with an error range, the binding constraint, runners-up, and what is unvalidated. Optional measured trial. |
-| orchestrator | `ProfilerSuite.hpp` | Runs the stages under one time budget and thermal guard; one JSON profile (`tensorf.profile/2`). |
+| Core | `core/ProfilerCommon.hpp` | Timing, parsing, JSON and thermal utilities |
+| Device | `device/DeviceFingerprint.hpp` | CPU topology and usable-thread quota, detailed cache metadata, memory/cgroup/LMK/PSI limits, OS and storage baseline |
+| Android | `platform/android/AndroidCollector.hpp`, `AndroidRuntimeTelemetry.hpp`, `AndroidTelemetryCollector.kt`, `AndroidJniBridge.hpp` | SoC, CPU clocks, GPU/DSP/NPU candidates, RAM, storage, thermal, battery, network, app memory and process telemetry |
+| iOS | `platform/ios/IOSCollector.hpp` + `.mm` | Native iOS model, OS, memory, cache, storage, battery, thermal, Metal GPU and interface counters |
+| Capability | `capability/CapabilityKernels.hpp`, `CapabilitySuite.hpp` | Compute, memory bandwidth and latency probes |
+| Framework | `capability/FrameworkBench.hpp` | TensorF operation benchmarks |
+| Workload | `workload/WorkloadModel.hpp`, `WorkloadProbe.hpp` | `OpKind`, `wl::Algorithm`, analytical cost and calibration |
+| Algorithms | `workload/algorithms/GNNAlgorithms.hpp` | MLP, GraphSAGE, GCN, GAT, GraphSAINT, GIN, R-GCN, APPNP and Cluster-GCN factories |
+| Memory | `memory/TensorAccounting.hpp`, `memory/MemoryRuntime.hpp` | Tensor allocation accounting, categorized STL ledger, phase peaks, RSS/PSS/footprint, allocator overhead, memory budgets and runtime guard |
+| Orchestration | `ProfilerSuite.hpp` | Unified profile and JSON serialization (`tensorf.profile/3`) |
 
-Stage order in `ProfilerSuite::run`: device, **memory**, capability, validation. Memory runs second, before the
-heavy stages, because they leave freed pages resident and a later step would then reuse them (measured: factor
-0.99 cold, 0.54 warmed, 0.17 after the heavy stages).
+## Namespaces
 
-## Use
+All active profiler APIs use `tensorf::profile`. The workload library is
+`tensorf::profile::wl`, algorithm factories are
+`tensorf::profile::wl::algorithms`, memory accounting is
+`tensorf::profile::mem`, and Android collection is
+`tensorf::profile::android`.
 
-```cpp
-#define TENSORF_MEMTRACK_IMPLEMENT          // in exactly ONE .cpp of the program; optional, enables the memory stage
-#include "Profiler/ProfilerSuite.hpp"
-using namespace tensorf::prof;
+## Algorithm factories
 
-ProfilerSuite suite;
-Profile p = suite.run();                    // ~20-30 s on a desktop; budgets in ProfileOptions
-wl::Algorithm alg = /* factory + tunables; a tunable named "threads" is the thread count */;
-adv::Advice a = suite.advise(p, alg, base_config, constraints, {}, optional_trial_fn);
-std::string payload = ProfilerSuite::to_json(p, &a);
-ProfilerSuite::print_summary(p);
-```
+`wl::algorithms::make(name)` currently recognizes `mlp`, `graphsage`, `gcn`,
+`gat`, `graphsaint`, `gin`, `rgcn`, `appnp`, and `cluster_gcn`. These factories
+construct analytical training workloads; they do not execute or validate the corresponding model code.
 
-Build: `-std=c++20 -Iinclude -Iinclude/core -Iinclude/ -pthread` (the validation stage runs real framework ops).
+The legacy kernel mapping is exposed as `wl::LegacyKernel` and
+`wl::to_op_kind()`. GEMM, convolution, gather, recurrent and pairwise map to
+DENSE, CONV2D, SPMM, RECURRENT and PARTICLE. STREAM and CHASE retain distinct
+OpKind values because they are hardware microbenchmarks rather than model
+layers.
 
-CMake, one target per test (the include paths above are the only requirement):
+## Platform integration notes
 
-```cmake
-foreach(t profiler_capability_test profiler_workload_test profiler_probe_test profiler_memory_test
-          profiler_memory_nohook_test profiler_advisor_test profiler_suite_test profiler_suite_nohook_test)
-  add_executable(${t} tests/${t}.cpp)
-  target_include_directories(${t} PRIVATE include include/core include/
-  target_compile_features(${t} PRIVATE cxx_std_20)
-  find_package(Threads REQUIRED)
-  target_link_libraries(${t} PRIVATE Threads::Threads)
-endforeach()
-```
+### Android
 
-## What the numbers mean
+`AndroidCollector.hpp` is a C++ sysfs/proc collector. It also distinguishes DSP
+RPC nodes from candidate NPU/AI devfreq domains; a candidate node is not proof
+of a usable NPU or a measured accelerator. Its fixture tests run on a Linux
+host, but this does not establish access to every node on a production Android
+build. SELinux, OEM kernels and Android app sandbox restrictions can make
+individual values unavailable. Unreadable values must remain unavailable,
+not be inferred.
 
-- **Calibration** is per build and per device. `ProbeReport::blas` records which BLAS was measured (`openblas`, `shim` = the
-  portable loop in `include/cblas_shim.h`, or `none`). The probe pins OpenBLAS to one thread while it measures.
-- **Error range.** Uncalibrated predictions carry 60%. After validation each layer kind carries its measured
-  leave-one-out error. The advised range is additionally floored at the device's measured run-to-run noise
-  (`ProfilerSuite::noise_floor`: median probe spread / 2.56, one standard deviation of one step).
-- **Memory.** Parameters, gradients and activations match real autograd to the byte for dense and elementwise
-  layers; matmul backward temporaries are `2MK + 2KN` elements (fitted to <0.1%). The MLP training peak is
-  predicted within ~2%. Other layer kinds are analytic only.
-- **Thermal.** Stop limits (45 C CPU zone, 40 C battery, 2 C tighter while charging, +8 C rise) are starting
-  points from the governor design, **not verified per device**.
+The current Android collector is integrated into `ProfilerSuite` when the
+fingerprint identifies Android. Battery, thermal and GPU details depend on
+what the device exposes. Last-charge timestamps and stable MAC addresses are
+not reliably available through public Android APIs; dedicated mobile VRAM is
+not generally exposed, and NPU discovery is candidate-node detection rather
+than a confirmed accelerator inventory. `AndroidTelemetryCollector.kt` gathers
+framework-level battery current/charge/energy counters, thermal status, per-UID
+and total network byte counters, advertised link bandwidth, app memory and app
+process/thread counts. The host app needs the Android `ACCESS_NETWORK_STATE`
+permission for active-network and link-capability fields. The host should map its snapshots into `RuntimeTelemetry`
+through the optional `ProfileOptions::android_runtime_collector` callback.
+Android NDK callers can create it with
+`android::make_android_runtime_collector(env, context)` from
+`platform/android/AndroidJniBridge.hpp`. The callback is invoked at both the
+start and end of profiling, allowing per-UID download/upload byte rates, battery
+changes and device battery-energy-counter deltas to be derived.
+The energy counter is device-level energy, not energy attributable only to the
+profiler process. Advertised link bandwidth is kept distinct from measured byte
+rates. App process/thread counts are scoped to processes visible to the app UID,
+not system-wide process enumeration. The callback is optional because the core
+profiler does not own an Android `Context` or `JNIEnv`.
 
-## Framework finding
+### iOS
 
-`MatmulOperation::backward` computes both `dA` and `dB` and only afterwards asks `accumulate` to drop the one for
-an input without `requires_grad`. A first layer fed by a data batch pays for a gradient it never uses, in time and in
-temporaries. Guarding the product with `requires_grad` would save roughly 25-50% of that layer's backward. The
-workload model describes TensorF as it is (`need_input_grad = true`).
+`IOSCollector.mm` uses public Apple APIs. The host iOS application must compile
+and link this Objective-C++ source. The C++ header is platform-neutral. iOS
+does not provide third-party applications with public APIs for system-wide
+energy counters, last-charge timestamps, system-wide process enumeration,
+Neural Engine utilization or a separate VRAM figure.
+These are serialized as unavailable metrics rather than fabricated values.
 
-## Status against the design document
+The iOS collector also imports performance/efficiency CPU clusters and
+available SIMD feature flags from Apple sysctl properties. It does not infer
+unpublished CPU/GPU details. The current generic capability suite is not yet a
+fully native iOS benchmark backend. The native iOS collector is the first
+platform-information layer. The suite takes a second snapshot after profiling
+to derive interface byte rates, battery-level change and thermal-state change;
+it does not claim that these interface counters are application-only traffic.
 
-| Item | Status |
-|---|---|
-| Step 1: capability suite + fingerprint on Linux, with tests | Done, tested |
-| Step 2: workload cost library + validation loop vs `Matrix`/`Tensor` | Done, tested. Conv, particle, attention, norm, embedding have **no op to measure**: uncalibrated |
-| Step 3: memory accounting hook | Done, tested. Android behaviour untested |
-| Step 4: advisor | Done, tested (including mutation checks) |
-| Orchestrator + JSON profile | Done, tested |
-| Step 5: Android and Apple adapters | **Not done.** Needs devices (see below) |
 
-## Not verified / known limits
+## Metric availability and interpretation
 
-- **No Android or iOS device has run any of this.** Android build errors found by a user build (`ANDROID` macro,
-  `aligned_alloc` below API 28) were fixed and are guarded by an emulation check, but the NDK itself was not available
-  here. `/proc` and `/sys` reads are restricted for apps on Android 8+; the fingerprint degrades (and says what it
-  could not read), but real behaviour is untested. `clear_refs` (peak-RSS reset) may be denied.
-- **Single thread only.** The framework has no thread pool, so every validation case runs on one thread and
-  multi-thread predictions are unvalidated (`threads_validated: 1`). An algorithm without a `threads` tunable is
-  predicted single-threaded.
-- **No energy model.** `Prediction` carries total flops and bytes; joules need the governor's per-op calibration.
-- **Shared-VM noise.** On the 1-vCPU development VM, case noise was 10-66% and the capability vector moved ~40%
-  between runs. Accuracy claims should be re-measured on target hardware.
-- **Allocation hook** costs 16 bytes per allocation and replaces global `operator new`: profiling builds only.
-  Not supported on Windows. A foreign pointer passed to `operator delete` is detected by a magic word, not guaranteed.
-- **Step 5 (not written).** The Android adapter's missing parts are the Kotlin sensor shim (battery level/charging,
-  power-save, thermal status/headroom) and a foreground service; the Apple adapter needs `sysctl`/`ProcessInfo`
-  reads and Apple's documentation did not render when the design was written. Shipping that code without a device
-  to compile and run it on would be guesswork, so it is left out rather than faked.
-
-## Framework vs portable measurements (cross-platform: PC and Android)
-
-The profilers report two kinds of GEMM numbers:
-
-* **portable** – the profiler's own loops (`gemm`, `fma`, ...). They depend on compile flags
-  (an SSE2-only build gives ~4 GFLOP/s on a CPU whose BLAS reaches ~90). Useful as a hardware
-  probe, **not** what training gets.
-* **framework** (`FrameworkBench.hpp`, `tensorf::fwbench`) – times `Matrix<T>::matmul` itself,
-  i.e. the BLAS that is actually linked (OpenBLAS with runtime CPU dispatch, or the portable shim).
-  The cost models (`CostModel`, `wl::predict`), the ridge point and the sustained/throttling probe
-  use these numbers whenever they exist, and fall back to the portable ones (with a note) when not.
-
-What it measures: f32 GEMM at 16/64/256/512, tall, skinny (decode) and rectangular shapes, f64 256,
-the BLAS **thread-scaling curve**, and a one-thread pinned rate **per core class** (big.LITTLE).
-`threads_effective` is true only if more threads gave >= 1.25x; otherwise planners assign 1 thread.
-
-Platform behaviour:
-
-| Platform | Pinning | Notes |
+| Metric | Android | iOS |
 |---|---|---|
-| Linux x86 / ARM | raw `sched_setaffinity` syscall | single-thread numbers pinned to the fastest class |
-| Android (bionic) | same raw syscall (no `CPU_SET`/`_GNU_SOURCE` needed) | the scheduler may still migrate under thermal/battery limits: check `spread` |
-| macOS / iOS / Windows | skipped, recorded in `notes` | numbers are unpinned |
+| CPU model, cores, cache, OS and device model | Native sysfs/proc + properties | Apple sysctl and native APIs; some per-core details are hidden |
+| GPU | Driver/sysfs nodes and properties where exposed | Metal device name |
+| NPU/APU | Candidate device/devfreq nodes; not proof of runtime availability | Neural Engine identity/utilization unavailable publicly |
+| RAM/process memory | MemAvailable, RSS/PSS, app RSS/PSS and heap | Physical memory, process available memory and physical footprint |
+| Storage | Data filesystem total/free where exposed | App filesystem volume total/free |
+| Temperature | Thermal-zone values and start/end deltas where readable | Thermal state only; numeric sensor temperatures are unavailable |
+| Energy | Battery energy-counter delta when supported; device-level | No public system energy counter |
+| Battery | Level, state, voltage, current and charge/energy counters where supported | Level and charging state |
+| Network | Per-UID and total byte counters; measured rates from two snapshots; advertised link bandwidth | Interface byte counters and rates; system/interface-wide, not app-only |
+| IP/MAC | Local IP; MAC may be hidden/randomized | Local interface IP; MAC not reliably exposed |
+| Processes/tasks | App-UID-visible process count and app thread count | System-wide process enumeration unavailable |
+| VRAM | Dedicated mobile VRAM generally not separately exposed | Unified memory; no separate VRAM figure |
 
-Disable with `-DTENSORF_FWBENCH_DISABLE`; it is also off automatically when `DataStructures/Matrix.hpp`
-or `tensorf_blas.h` cannot be included. JSON: `capability.framework` (schema `tensorf.profile/2`)
-and `framework` in the device-benchmark JSON.
+A metric that the OS or device does not expose is omitted or explicitly marked
+unavailable. Link bandwidth estimates, measured traffic rates, device energy,
+and application-attributed energy are distinct quantities and must not be
+interchanged. Linux and Windows remain secondary targets in this migration.
 
-### The profile follows the build's BLAS choice
+## Memory migration
 
-`make BLAS=openblas|shim|none` selects the backend at compile time (`TENSORF_USE_OPENBLAS`, `MATRIX_NO_BLAS`).
-The framework stage times `Matrix::matmul`, so it measures exactly the backend that was compiled in and
-prints its name (`framework (openblas)` / `framework (shim)`). The *portable* GEMM rows do **not** change with
-`BLAS=`; compare the `fw` rows. Rebuild the profiler binaries after changing `BLAS=` (the Makefile stamp does this).
+The legacy memory ledger, tracked allocator, named phase recorder, RSS/PSS sampler,
+allocator-overhead measurement, tensor/optimizer byte estimators, LMK/PSI-aware
+budget planner, fit check, hysteretic memory-pressure guard and memory report
+have been ported to `memory/MemoryRuntime.hpp` under `tensorf::profile::mem`.
+`ProfilerSuite` now includes process memory, ledger state and a device-aware
+memory budget in the unified JSON profile. `TensorAccounting.hpp` remains the
+allocation-hook and Tensor graph census implementation.
 
-Narrow GNN-shaped GEMMs (`f32_gnn`, `f32_gnn_t`, 2708x16x1433) are timed at every BLAS thread count with the
-process CPU/wall ratio. If threads give < 1.15x while burning > 1.5x the CPU, a note says BLAS is spinning and
-recommends `OPENBLAS_NUM_THREADS=1` / `tensorf::blas::ScopedThreads(1)` for small layers.
+## Advisor removal
 
-## Fused layout (one profiler, one directory per kind of information)
+Both advisor implementations and their tests have been removed from the
+active tree. The profiler reports measurements and calibrated workload
+predictions; it does not recommend hyperparameters or tune model parameters.
 
-```
-Profiler.hpp                 umbrella (TENSORF_PROFILER_NO_LEGACY, TENSORF_PROFILER_NO_FRAMEWORK_STAGES)
-ProfilerSuite.hpp            orchestrator, tensorf.profile/2
-core/        ProfilerCommon
-device/      DeviceFingerprint | HardwareFingerprint (legacy)
-capability/  CapabilityKernels, CapabilitySuite, FrameworkBench | DeviceBenchmark (legacy)
-workload/    WorkloadModel, WorkloadProbe | AlgorithmProfiler (legacy)
-memory/      TensorAccounting | MemoryProfiler (legacy)
-advice/      Advisor | HyperparamAdvisor (legacy)
-<Name>.hpp   forwarders at the root: every pre-fusion include path still resolves
-```
-Contracts kept: all 16 header names, both namespaces (`tensorf::prof`, `tensorf::profile`), `tensorf::fwbench`, the JSON
-schemas. Only `#include` lines were changed inside the moved files. Checked: all non-framework headers compile together
-in one TU (-Wall -Wextra clean) through both old and new paths, and both fingerprints run. Not checked: TensorAccounting,
-WorkloadProbe and ProfilerSuite (need the framework headers), and your test targets.
+## Migration staging
+
+Superseded `HardwareFingerprint`, `DeviceBenchmark`, `AlgorithmProfiler`, and
+`MemoryProfiler` headers are outside the active profiler tree under
+`migration_staging/Profiler/` while their unique behavior is audited. They are
+not included by the active umbrella and are not part of the new public API.
+The staging directory is temporary migration material, not a second supported
+profiler.
+
+## Build limitations
+
+The supplied archive does not contain the TensorF framework headers or the
+project build configuration. The profiler test sources therefore cannot be
+compiled from this archive alone. Build and runtime validation must be done in
+the complete TensorF repository, including a real Android device and an iOS
+application target.
+
+## Excluded client/server programs
+
+No profiler-owned client/server implementation existed in `Profiler.zip`. The
+standalone `fed_mobile_client.cpp` and `fed_mobile_server.cpp` programs from the
+test archive were removed from the active test set. The GPT client/server source
+files were left byte-for-byte untouched but moved under
+`migration_staging/tests/GPT/` because they include the removed legacy profiler
+APIs; they are not part of the new profiler build.

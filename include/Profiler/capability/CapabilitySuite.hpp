@@ -14,7 +14,7 @@
  *     thread scaling per core class       does mixing core classes hurt?
  *     sustained fraction (throttling)     noise estimate and per-group validity
  *
- * There is deliberately no single score. The advisor and the workload model read
+ * There is deliberately no single score. The workload model reads
  * the vector (e.g. a GNN looks at gather efficiency, an RNN at dependent-chain
  * latency, a transformer at skinny-GEMM flop/s against DRAM bandwidth).
  *
@@ -47,7 +47,7 @@
 #include "Profiler/capability/FrameworkBench.hpp"
 #include "Profiler/core/ProfilerCommon.hpp"
 
-namespace tensorf::prof {
+namespace tensorf::profile {
 
 // ─── Configuration ───────────────────────────────────────────────────────────
 
@@ -383,17 +383,17 @@ public:
             for (const auto& c : fp.clusters) {
                 if (dl.expired() && !cv.scaling.empty()) break;
                 ClusterScaling cs; cs.cls = c.cls; cs.cpus = (int)c.cpus.size();
-                const int maxT = std::min(cs.cpus, cfg_.max_scaling_threads);
+                const int maxT = std::min({cs.cpus, cfg_.max_scaling_threads, std::max(1, fp.usable_threads)});
                 cs.independent = thread_scaling(cfg_.pin_threads ? c.cpus : std::vector<int>{}, maxT, 256, win, std::max(3, S - 2), dl, cap);
                 if (cs.cpus >= 2) {
-                    Measured m = sync_gemm(cfg_.pin_threads ? c.cpus : std::vector<int>{}, std::min(cs.cpus, cfg_.max_scaling_threads), 256, win, std::max(3, S - 2), dl, cap);
+                    Measured m = sync_gemm(cfg_.pin_threads ? c.cpus : std::vector<int>{}, std::min({cs.cpus, cfg_.max_scaling_threads, std::max(1, fp.usable_threads)}), 256, win, std::max(3, S - 2), dl, cap);
                     cs.sync_ok = m.ok; cs.sync_gflops = m.value;
                     best_cluster_sync = std::max(best_cluster_sync, m.value);
                 }
                 cv.scaling.push_back(std::move(cs));
             }
             if (n_all >= 2 && fp.clusters.size() > 1 && !dl.expired()) {
-                Measured m = sync_gemm(cfg_.pin_threads ? all_cpus : std::vector<int>{}, std::min(n_all, cfg_.max_scaling_threads), 256, win, std::max(3, S - 2), dl, cap);
+                Measured m = sync_gemm(cfg_.pin_threads ? all_cpus : std::vector<int>{}, std::min({n_all, cfg_.max_scaling_threads, std::max(1, fp.usable_threads)}), 256, win, std::max(3, S - 2), dl, cap);
                 if (m.ok) { cv.sync_all_gflops = m.value; cv.mixing_hurts = best_cluster_sync > 0 && m.value < best_cluster_sync * 0.95; }
             }
             if (!cv.scaling.empty()) {
@@ -549,4 +549,4 @@ inline std::string suite_to_json(const DeviceFingerprint& fp, const CapabilityVe
     return j.finish();
 }
 
-}  // namespace tensorf::prof
+}  // namespace tensorf::profile

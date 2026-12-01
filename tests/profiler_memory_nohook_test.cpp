@@ -11,8 +11,8 @@
 #include <vector>
 #include "Profiler/memory/TensorAccounting.hpp"
 
-using namespace tensorf::prof;
-using namespace tensorf::prof::mem;
+using namespace tensorf::profile;
+using namespace tensorf::profile::mem;
 
 static int g_checks = 0, g_failed = 0;
 #define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_failed; std::printf("  FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); } } while (0)

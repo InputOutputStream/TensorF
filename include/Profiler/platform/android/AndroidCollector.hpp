@@ -1,6 +1,6 @@
 #pragma once
 /*
- * AndroidProbe.hpp
+ * AndroidCollector.hpp
  * ================
  * Android/ARM system facts beyond DeviceFingerprint: DDR and GPU clocks, per-core frequencies, swap/zram, the
  * /data filesystem, the storage interface, DSP/NPU device nodes, SoC/board and OS properties, SELinux state.
@@ -37,7 +37,7 @@
 #include <sys/system_properties.h>
 #endif
 
-namespace tensorf::prof::android {
+namespace tensorf::profile::android {
 
 // ─── Small pure helpers ──────────────────────────────────────────────────────
 
@@ -161,7 +161,12 @@ struct GpuInfo {
 };
 
 struct DspNodes {
-    std::vector<std::string> present;         // /dev/adsprpc-smd ... : a DSP RPC channel exists. Not a measured NPU.
+    std::vector<std::string> present;         // /dev/adsprpc-smd ... : a DSP RPC channel exists, not proof of NPU use.
+};
+
+struct NpuCandidates {
+    std::vector<std::string> device_nodes;    // explicit NPU/accelerator node names; existence is not a throughput measurement
+    std::vector<std::string> devfreq_domains; // vendor devfreq domains whose names suggest an NPU/AI accelerator
 };
 
 struct SocProps {
@@ -180,6 +185,7 @@ struct AndroidSystem {
     StorageLink               storage_link;
     GpuInfo                   gpu;
     DspNodes                  dsp;
+    NpuCandidates             npu;
     int                       configured_cpus = 0;
     int                       online_cpus = 0;
     std::vector<CoreFreq>     cores;
@@ -279,6 +285,20 @@ inline void read_dsp(const std::string& root, AndroidSystem& s) {
         if (path_exists(root + dev)) s.dsp.present.push_back(dev);
 }
 
+inline void read_npu_candidates(const std::string& root, AndroidSystem& s) {
+    for (const char* dev : {"/dev/accel0", "/dev/npu", "/dev/npu0", "/dev/edgetpu", "/dev/apex_0"})
+        if (path_exists(root + dev)) s.npu.device_nodes.push_back(dev);
+    const std::string base = "/sys/class/devfreq/";
+    for (const std::string& name : list_dir(root + base)) {
+        const std::string lower = to_lower(name);
+        if (contains_any(lower, {"npu", "edgetpu", "apex", "hexagon", "apu"}))
+            s.npu.devfreq_domains.push_back(base + name);
+    }
+    if (s.npu.device_nodes.empty() && s.npu.devfreq_domains.empty())
+        s.notes.push_back("no explicit NPU/AI accelerator node or devfreq domain identified; DSP nodes are reported separately");
+    s.notes.push_back("mobile GPU dedicated VRAM is generally not separately exposed; unified RAM is reported instead");
+}
+
 inline void read_cores(const std::string& root, AndroidSystem& s) {
     const std::string base = root + "/sys/devices/system/cpu/";
     std::vector<int> ids;
@@ -337,6 +357,7 @@ inline AndroidSystem collect_android(const std::string& root = "", PropFn props 
     s.storage_link = read_storage_link(root);
     read_gpu(root, props, s);
     read_dsp(root, s);
+    read_npu_candidates(root, s);
     read_cores(root, s);
     read_props(props, s);
     read_os(root, s);
@@ -373,6 +394,10 @@ inline void to_json(Json& j, const AndroidSystem& s) {
     write_freq(j, "clock", s.gpu.cur); write_freq(j, "max_clock", s.gpu.max);
     j.begin_array("kernel_nodes"); for (const auto& n : s.gpu.kernel_nodes) j.str(nullptr, n); j.end_array(); j.end_object();
     j.begin_array("dsp_rpc_nodes"); for (const auto& n : s.dsp.present) j.str(nullptr, n); j.end_array();
+    j.begin_object("npu_candidates");
+    j.begin_array("device_nodes"); for (const auto& n : s.npu.device_nodes) j.str(nullptr, n); j.end_array();
+    j.begin_array("devfreq_domains"); for (const auto& n : s.npu.devfreq_domains) j.str(nullptr, n); j.end_array();
+    j.end_object();
     j.integer("configured_cpus", s.configured_cpus); j.integer("online_cpus", s.online_cpus);
     j.begin_array("cores");
     for (const auto& c : s.cores) {
@@ -434,4 +459,4 @@ inline void print_android(const AndroidSystem& s, std::ostream& os) {
     if (!s.notes.empty()) { os << "\nNot determined:\n"; for (const auto& n : s.notes) os << "  - " << n << "\n"; }
 }
 
-}  // namespace tensorf::prof::android
+}  // namespace tensorf::profile::android

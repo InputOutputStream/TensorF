@@ -100,13 +100,6 @@ function parseMetricLine(jobId, line){
   if((mm = RX.l3lat.exec(line)))     m.bench.l3_ns = parseFloat(mm[1]);
   if((mm = RX.ramlat.exec(line)))    m.bench.ram_ns = parseFloat(mm[1]);
   if((mm = RX.storageRd.exec(line))) m.bench.storage_mbs = parseFloat(mm[1]);
-
-  // derived hyperparameters (HyperparamAdvisor)
-  if(!m.hyper) m.hyper = {};
-  if((mm = RX.recBatch.exec(line))) m.hyper.batch_size = parseInt(mm[1]);
-  if((mm = RX.recBlock.exec(line))) m.hyper.block_size = parseInt(mm[1]);
-  if((mm = RX.recQuant.exec(line))) m.hyper.quant = mm[1];
-  if((mm = RX.paramRam.exec(line))) m.hyper.param_ram_mb = parseInt(mm[1]);
 }
 
 function ingestLogLine(jobId, line, fromBulk = false){
@@ -134,7 +127,6 @@ function parseBenchmark(log) {
   if (Array.isArray(log)) log = log.join('\n');
 
   const results = {};
-  const advisor = {};
   const memory = {};
 
   // Match [Results] block
@@ -151,46 +143,6 @@ function parseBenchmark(log) {
     }
   }
 
-  // Hyperparameter Advisor box
-  const advisorMatch = log.match(/HYPERPARAMETER ADVISOR REPORT([\s\S]*?)(?=\n╚|$)/);
-  if (advisorMatch) {
-    const text = advisorMatch[1];
-    const lines = text.split('\n');
-    for (const line of lines) {
-      const m = line.match(/\s*([\w\s]+)\s*:\s*([\d.]+)/);
-      if (m) {
-        const key = m[1].trim().toLowerCase().replace(/ /g, '_');
-        const val = parseFloat(m[2]);
-        if (!isNaN(val)) advisor[key] = val;
-      }
-      // Extract other fields like n_embed, n_heads, etc.
-      const dims = line.match(/n_embed\s*:\s*(\d+)/);
-      if (dims) advisor.n_embed = parseInt(dims[1]);
-      const heads = line.match(/n_heads\s*:\s*(\d+)/);
-      if (heads) advisor.n_heads = parseInt(heads[1]);
-      const layers = line.match(/n_layers\s*:\s*(\d+)/);
-      if (layers) advisor.n_layers = parseInt(layers[1]);
-      const block = line.match(/block_size\s*:\s*(\d+)/);
-      if (block) advisor.block_size = parseInt(block[1]);
-      const batch = line.match(/batch_size\s*:\s*(\d+)/);
-      if (batch) advisor.batch_size = parseInt(batch[1]);
-      const quant = line.match(/quantization\s*:\s*(\w+)/);
-      if (quant) advisor.quant = quant[1];
-      const threads = line.match(/num_threads\s*:\s*(\d+)/);
-      if (threads) advisor.threads = parseInt(threads[1]);
-      const params = line.match(/Params only\s*:\s*([\d.]+)\s*MB/);
-      if (params) advisor.params_mb = parseFloat(params[1]);
-      const train = line.match(/Training peak\s*:\s*([\d.]+)\s*MB/);
-      if (train) advisor.train_peak_mb = parseFloat(train[1]);
-      const infer = line.match(/Inference peak\s*:\s*([\d.]+)\s*MB/);
-      if (infer) advisor.infer_peak_mb = parseFloat(infer[1]);
-    }
-    // Scores
-    const hwScore = text.match(/Hardware score\s*:\s*([\d.]+)/);
-    if (hwScore) advisor.hw_score = parseFloat(hwScore[1]);
-    const fitScore = text.match(/Config fit score\s*:\s*([\d.]+)/);
-    if (fitScore) advisor.fit_score = parseFloat(fitScore[1]);
-  }
 
   // Memory Profile box
   const memMatch = log.match(/MEMORY PROFILE REPORT([\s\S]*?)(?=\n╚|$)/);
@@ -211,7 +163,7 @@ function parseBenchmark(log) {
     }
   }
 
-  return { results, advisor, memory };
+  return { results, memory };
 }
 
 function parseTests(log) {

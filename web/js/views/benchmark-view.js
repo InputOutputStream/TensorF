@@ -18,24 +18,6 @@ function renderBenchmark(job) {
     html += `<div class="chart-container"><canvas id="benchChart"></canvas></div>`;
   }
 
-  if (parsed.advisor) {
-    html += `<div class="advisor-box">
-      <h3>Hyperparameter Advisor</h3>
-      <div>Hardware Score: ${parsed.advisor.hw_score}/100</div>
-      <div>Config Fit: ${parsed.advisor.fit_score}/100</div>
-      <div>n_embed: ${parsed.advisor.n_embed}</div>
-      <div>n_heads: ${parsed.advisor.n_heads}</div>
-      <div>n_layers: ${parsed.advisor.n_layers}</div>
-      <div>block_size: ${parsed.advisor.block_size}</div>
-      <div>batch_size: ${parsed.advisor.batch_size}</div>
-      <div>Quantization: ${parsed.advisor.quant}</div>
-      <div>Threads: ${parsed.advisor.threads}</div>
-      <div>Params: ${parsed.advisor.params_mb} MB</div>
-      <div>Training Peak: ${parsed.advisor.train_peak_mb} MB</div>
-      <div>Inference Peak: ${parsed.advisor.infer_peak_mb} MB</div>
-    </div>`;
-  }
-
   if (parsed.memory) {
     html += `<div class="memory-box">
       <h3>Memory Profile</h3>
