@@ -381,7 +381,10 @@ static void test_types() {
     }
 }
 
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     test_A(); test_B(); test_matmul(); test_storage(); test_broadcast(); test_stack(); test_types();
     std::cout << (g_n - g_fail) << "/" << g_n << " checks passed\n";
     return g_fail ? 1 : 0;

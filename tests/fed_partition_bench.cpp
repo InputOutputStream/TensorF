@@ -15,7 +15,10 @@ using namespace tf::fed; using namespace tf::fed::graph;
 
 static std::vector<std::string> split(const std::string& s, char c) { std::vector<std::string> v; std::stringstream ss(s); std::string t; while (std::getline(ss, t, c)) if (!t.empty()) v.push_back(t); return v; }
 
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
 int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     TaskOptions o; std::vector<float> scores{95, 80, 40, 15}; std::vector<std::string> only; size_t sn = 0, sdeg = 8; int reps = 1; double eps = 0.03, hi = 70; int threads = 1;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i]; auto next = [&]() -> std::string { if (i + 1 >= argc) { std::fprintf(stderr, "missing value for %s\n", a.c_str()); std::exit(2); } return argv[++i]; };

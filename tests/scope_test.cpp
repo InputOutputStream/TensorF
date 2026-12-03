@@ -30,7 +30,10 @@ static_assert(can_eq<Vf,Vf> && can_eq<Vf,int> && can_lt<Vf,float> && can_print<V
 static_assert(can_add<std::vector<fp8_e4m3>,std::vector<fp8_e4m3>> && can_pluseq<std::vector<fp8_e4m3>,std::vector<fp8_e4m3>>);
 static_assert(can_eq<std::vector<uint8_t>,int>);
 
-int main(){
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     // vector<string>/vector<Foo> == still uses std's operator== (not hijacked)
     VS s1{"a","b"}, s2{"a","b"}, s3{"a"}; assert(s1 == s2); assert(!(s1 == s3));
     VF f1{{1},{2}}, f2{{1},{2}}; assert(f1 == f2);

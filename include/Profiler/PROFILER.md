@@ -122,11 +122,6 @@ have been ported to `memory/MemoryRuntime.hpp` under `tensorf::profile::mem`.
 memory budget in the unified JSON profile. `TensorAccounting.hpp` remains the
 allocation-hook and Tensor graph census implementation.
 
-## Advisor removal
-
-Both advisor implementations and their tests have been removed from the
-active tree. The profiler reports measurements and calibrated workload
-predictions; it does not recommend hyperparameters or tune model parameters.
 
 ## Migration staging
 
@@ -137,13 +132,7 @@ not included by the active umbrella and are not part of the new public API.
 The staging directory is temporary migration material, not a second supported
 profiler.
 
-## Build limitations
 
-The supplied archive does not contain the TensorF framework headers or the
-project build configuration. The profiler test sources therefore cannot be
-compiled from this archive alone. Build and runtime validation must be done in
-the complete TensorF repository, including a real Android device and an iOS
-application target.
 
 ## Excluded client/server programs
 

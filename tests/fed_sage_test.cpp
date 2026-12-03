@@ -26,7 +26,10 @@ static double train_acc(const TaskOptions& o, double* sec) {
     if (sec) *sec = 0; return 100.0 * ok / N;
 }
 
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     register_builtin_tasks();
     TaskOptions o; o.kv["features"] = "8"; o.kv["classes"] = "2"; o.kv["hidden"] = "16";
     auto& reg = TaskRegistry::get();

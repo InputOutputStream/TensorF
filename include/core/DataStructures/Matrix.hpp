@@ -45,6 +45,8 @@
 // Real OpenBLAS (-DTENSORF_USE_OPENBLAS) or the portable shim; see tools/tensorf_blas.h.
 // Always included: the optimizer's level-1 calls need cblas_* even under MATRIX_NO_BLAS.
 #include "tools/tensorf_blas.h"
+#include "parallel/ComputeBackend.hpp"
+#include "parallel/GemmParallel.hpp"
 
 namespace mxd {
 
@@ -107,19 +109,41 @@ inline int blas_int(size_t v) {
 template <class T>
 void gemm_loops(const T* A, const T* B, T* C, size_t M, size_t N, size_t K) {
     using S = store_t<T>;
-    for (size_t i = 0; i < M; i++)
-        for (size_t n = 0; n < N; n++) {
-            S s{};
-            for (size_t k = 0; k < K; k++)
-                s += static_cast<S>(scalar::to_acc<T>(A[i * K + k])) * static_cast<S>(scalar::to_acc<T>(B[k * N + n]));
-            C[i * N + n] = scalar::from_acc<T>(static_cast<scalar::acc_t<T>>(s));
-        }
+    auto rows = [&](size_t i0, size_t i1) {
+        for (size_t i = i0; i < i1; i++)
+            for (size_t n = 0; n < N; n++) {
+                S s{};
+                for (size_t k = 0; k < K; k++)
+                    s += static_cast<S>(scalar::to_acc<T>(A[i * K + k])) * static_cast<S>(scalar::to_acc<T>(B[k * N + n]));
+                C[i * N + n] = scalar::from_acc<T>(static_cast<scalar::acc_t<T>>(s));
+            }
+    };
+    // Exact row-parallel split: every C[i,n] is still one sequential k-loop in the wide accumulator S,
+    // so the result is bit-identical to the serial loop for any thread count (ints and low precision).
+    if (tensorf::parallel::rows_parallel_ok(M, N, K)) {
+        tensorf::parallel::parallel_for(size_t(0), M, [&](size_t i) { rows(i, i + 1); }, size_t(1));
+        return;
+    }
+    rows(0, M);
+}
+
+// Acceleration hook: an externally registered ComputeBackend (QNN, Pixel, distributed, ...) first,
+// then the tiled OpenMP path (see parallel/GemmParallel.hpp). false = run the serial / BLAS path.
+// Only float / double are routed here: other element types keep their wider accumulators.
+template <class T>
+inline bool gemm_accel(bool ta, bool tb, const T* A, const T* B, T* C, size_t M, size_t N, size_t K) {
+    if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double>) {
+        if (tensorf::exec::Registry::dispatch_gemm<T>(ta, tb, A, B, C, M, N, K)) return true;
+        return tensorf::parallel::try_gemm<T>(ta, tb, A, B, C, M, N, K);
+    }
+    return false;
 }
 
 template <class T>
 void gemm(const T* A, const T* B, T* C, size_t M, size_t N, size_t K) {
     if (M == 0 || N == 0) return;
     if (K == 0) { std::fill(C, C + M * N, T(0)); return; }
+    if (gemm_accel<T>(false, false, A, B, C, M, N, K)) return;
 
     if constexpr (scalar::is_low_precision_v<T>) {
         // F3: dequantise -> float gemm -> quantise.
@@ -151,6 +175,7 @@ void gemm_t(bool trans_a, bool trans_b, const T* A, const T* B, T* C, size_t M, 
     if (!trans_a && !trans_b) { gemm<T>(A, B, C, M, N, K); return; }
     if (M == 0 || N == 0) return;
     if (K == 0) { std::fill(C, C + M * N, T(0)); return; }
+    if (gemm_accel<T>(trans_a, trans_b, A, B, C, M, N, K)) return;
 #ifdef MATRIX_USE_BLAS
     if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double>) {
         const int lda = blas_int(trans_a ? M : K), ldb = blas_int(trans_b ? K : N);

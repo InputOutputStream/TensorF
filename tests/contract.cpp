@@ -36,7 +36,10 @@ template <typename T> void tensor_like() {
     (void)b1; (void)b2; (void)b3; (void)b4; (void)b5; (void)b6;
     Matrix<T> sc = val * T(2) + T(1) - T(3); (void)sc;
 }
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     tensor_like<float>(); tensor_like<double>();
     // Graph.hpp (J6): float, double and FP8 features
     for (int round = 0; round < 3; round++) {

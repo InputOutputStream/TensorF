@@ -5,8 +5,10 @@
 #include "net/Mobile/BuiltinTasks.hpp"
 #include <cstdlib>
 using namespace tf::fed; using namespace tf::fed::graph;
-int main(int argc, char** argv) 
-{
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     TaskOptions o; int epochs = 150;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];

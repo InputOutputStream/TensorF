@@ -303,14 +303,15 @@ private:
     tcp::acceptor acceptor_;
 };
 
+#include "tools/RuntimeConfig.hpp"
 int main(int argc, char** argv) {
-    int port = 8080;
-    std::string bind_addr = "127.0.0.1";
-    if (const char* t = std::getenv("TENSORF_GATEWAY_TOKEN")) GW_TOKEN = t;
-    if (const char* o = std::getenv("TENSORF_GATEWAY_ORIGIN")) GW_ORIGIN = o;
-    if (const char* ba = std::getenv("TENSORF_GATEWAY_BIND")) bind_addr = ba;
-    if (const char* p = std::getenv("TENSORF_GATEWAY_PORT")) port = std::atoi(p);
-    if (const char* b = std::getenv("TENSORF_BIN_DIR")) BIN_DIR = b;
+    // gateway.port/bind/origin/bin_dir: tensorf.toml < TENSORF_GATEWAY_* (TENSORF_BIN_DIR still works) < --gateway.port=...
+    auto& cfg = tensorf::config::init(argc, argv);
+    int port = (int)cfg.i("gateway.port");
+    std::string bind_addr = cfg.s("gateway.bind");
+    if (const char* t = std::getenv("TENSORF_GATEWAY_TOKEN")) GW_TOKEN = t;           // secret: environment only
+    if (!cfg.s("gateway.origin").empty()) GW_ORIGIN = cfg.s("gateway.origin");
+    if (!cfg.s("gateway.bin_dir").empty()) BIN_DIR = cfg.s("gateway.bin_dir");
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a == "--port" && i + 1 < argc) port = std::atoi(argv[++i]);

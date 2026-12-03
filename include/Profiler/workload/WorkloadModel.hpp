@@ -224,12 +224,15 @@ inline LayerCost dense(double M, double K, double N, const RunSpec& r, std::stri
     }
     c.mem.scratch = M * N * e;
     if (r.train()) {
-        // TensorF's matmul_grads(A,B,G) holds, at its peak, 2*M*K + 2*K*N elements of temporaries (the transposed
-        // operands; G is used in place). Fitted with the allocation hook over four shapes, error < 0.1% (the
-        // earlier backward held 3MK + 3KN + MN: it copied A, B and G before transposing). It computes BOTH gradients whether or not the inputs
-        // require grad, so these temporaries and the 4*M*K*N flops are paid even for a first layer: describe
-        // TensorF as it is (need_input_grad = true) unless a future op skips the work.
-        c.mem.scratch = std::max(c.mem.scratch, (2.0 * M * K + 2.0 * K * N) * e);
+        // TensorF's matmul_grads(A,B,G) computes dA then dB (sequentially; G is used in place). Peak temporaries, in
+        // elements, measured with the allocation hook over four shapes (error < 0.3%, i.e. the hook's own bookkeeping):
+        //     dA step: Bt (K*N) copied twice (swap + matmul operand) + dA (M*K)            = M*K + 2*K*N
+        //     dB step: dA still alive (M*K) + At (M*K) + dB (K*N)                          = 2*M*K + K*N
+        // so the peak is the larger of the two. (The previous formula, 2MK + 2KN, assumed both transposed copies were
+        // alive together; before that the backward copied A, B and G first: 3MK + 3KN + MN.) It computes BOTH
+        // gradients whether or not the inputs require grad, so these temporaries and the 4*M*K*N flops are paid even for
+        // a first layer: describe TensorF as it is (need_input_grad = true) unless a future op skips the work.
+        c.mem.scratch = std::max(c.mem.scratch, std::max(M * K + 2.0 * K * N, 2.0 * M * K + K * N) * e);
     }
     return c;
 }

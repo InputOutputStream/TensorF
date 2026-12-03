@@ -32,7 +32,10 @@ static double accuracy(const Tensor_t<float>& logits, const std::vector<int>& la
     return n ? 100.0 * ok / n : 0.0;
 }
 
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
 int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     std::string content = argc > 1 ? argv[1] : "Datasets/cora/cora.content";
     std::string cites   = argc > 2 ? argv[2] : "Datasets/cora/cora.cites";
     int epochs          = argc > 3 ? std::atoi(argv[3]) : 200;

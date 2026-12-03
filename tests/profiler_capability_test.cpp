@@ -520,7 +520,7 @@ static void test_real_machine(bool quick) {
     SECTION("Suite: hot device stops immediately");
     {
         Fx fx; fx.put("/sys/class/thermal/thermal_zone0/type", "soc\n"); fx.put("/sys/class/thermal/thermal_zone0/temp", "52000\n");
-        SuiteConfig c; c.time_budget_s = 10; c.sysroot = fx.str();
+        SuiteConfig c; c.time_budget_s = 10; c.sysroot = fx.str(); c.stop_cpu_c = 50.0;   // fixture reads 52 C; explicit, not the platform default
         CapabilityVector cv = CapabilitySuite(c).run(fp);
         CHECK(cv.stopped_reason.rfind("thermal:", 0) == 0);
         CHECK(cv.time_used_s < 1.0);
@@ -574,7 +574,10 @@ static void test_real_machine(bool quick) {
     }
 }
 
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
 int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     tensorf::profile::parse_thermal_args(argc, argv);   // --max-temp=65 etc. apply to the live runs only
     const bool quick = argc > 1 && std::strcmp(argv[1], "--quick") == 0;
     test_common();

@@ -160,7 +160,10 @@ static void t_integration() {
     CHECK(js.find("\"framework\"") != std::string::npos && js.find("\"backend\"") != std::string::npos);
 }
 
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     t_profile_maths();
     t_live();
     t_controls();

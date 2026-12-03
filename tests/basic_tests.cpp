@@ -744,8 +744,10 @@ void functionality_tests()
 
 // ─── main ───────────────────────────────────────────────────────────────────
 
-int main()
-{
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     functionality_tests();
 
     cout << "\n=== Sigmoid test ===\n";

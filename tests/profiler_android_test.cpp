@@ -127,7 +127,7 @@ static void test_variants() {
 }
 
 static void test_empty() {
-    SECTION("an empty tree says what it could not read and invents nothing");
+    SECTION("an empty tree says what it could not read");
     Fx fx;
     const an::AndroidSystem s = an::collect_android(fx.root);
     CHECK(!s.android && s.cores.empty() && s.gpu.model.empty() && !s.gpu.cur.read && !s.memory.ddr.read && s.dsp.present.empty());
@@ -147,7 +147,10 @@ static void test_real() {
     std::printf("  (info) %d cpus, android=%d, notes=%zu\n", s.configured_cpus, (int)s.android, s.notes.size());
 }
 
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     test_units(); test_phone(); test_variants(); test_empty(); test_real();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

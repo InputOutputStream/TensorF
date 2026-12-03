@@ -51,6 +51,7 @@
 #endif
 
 #include "Profiler/core/ProfilerCommon.hpp"
+#include "parallel/GemmParallel.hpp" // TensorF parallel GEMM backend (OpenMP tiling)
 #include "tensorf_blas.h"      // the framework's BLAS backend (OpenBLAS / shim); see framework_gemm below
 
 namespace tensorf::profile::kernels {
@@ -357,6 +358,61 @@ inline GemmPoint framework_gemm(Precision p, GemmShape sh, double window_s, int 
         case Precision::I8:  break;                       // the framework has no int8 GEMM path to measure
     }
     return {};
+}
+
+
+// ─── 1b. Parallel GEMM scaling of the framework's real backend ───────────────
+// Measures what Matrix::gemm executes with tensorf::parallel enabled: same dispatch as
+// the framework (try_gemm, else the serial/BLAS call), for each worker count and mode.
+// speedup = rate(t) / rate(1);  efficiency = speedup / t.  Works on every platform the
+// framework builds on; without OpenMP only the 1-thread row is produced.
+struct ParallelGemmPoint {
+    std::string mode;            // "blas" | "tiled-blas" | "tiled-omp"
+    int    threads = 1;
+    double gflops = 0, speedup = 1, efficiency = 1;   // speedup/efficiency: vs the SAME mode with 1 worker
+    double vs_blas = 0;                               // gflops / 1-thread BLAS gflops (>1: beats the library)
+    bool   ok = false;
+};
+
+inline std::vector<ParallelGemmPoint> framework_gemm_scaling(GemmShape sh, const std::vector<int>& thread_counts,
+        double window_s, int samples, const Deadline& dl, size_t max_bytes) {
+    using tensorf::parallel::GemmMode; using tensorf::parallel::GemmConfig; using tensorf::parallel::ParallelConfig;
+    std::vector<ParallelGemmPoint> out;
+    if ((sh.m * sh.k + sh.k * sh.n + sh.m * sh.n) * sizeof(float) > max_bytes) return out;
+    const double work = 2.0 * (double)sh.m * (double)sh.n * (double)sh.k;
+    const bool had_enabled = ParallelConfig::enabled(); const unsigned had_threads = ParallelConfig::num_threads();
+    const GemmMode had_mode = GemmConfig::mode(); const auto had_flops = GemmConfig::min_flops();
+    GemmConfig::set_min_flops(1);                         // measure the parallel path even for small shapes
+    ParallelConfig::set_enabled(true);
+    const GemmMode modes[] = {GemmMode::Blas, GemmMode::TiledBlas, GemmMode::Tiled};
+    double blas1 = 0;
+    for (GemmMode mode : modes) {
+        double base = 0;
+        GemmConfig::set_mode(mode);
+        if (tensorf::parallel::resolve_mode<float>() != mode) continue;   // demoted (e.g. TiledBlas on a pthread OpenBLAS): do not report it under another name
+        for (int t : thread_counts) {
+            if (mode == GemmMode::Blas && t != 1) continue;          // the BLAS row is the 1-thread reference
+            if (!ParallelConfig::parallel_available() && mode != GemmMode::Blas) continue;
+            ParallelConfig::set_num_threads((unsigned)t); GemmConfig::set_mode(mode);
+            ParallelGemmPoint pt; pt.mode = GemmConfig::mode_name(mode); pt.threads = t;
+            Measured m = measure_rate(1, {}, window_s, samples, dl,
+                [&](int tid) { return detail::make_gemm_state<float, float>(sh.m, sh.n, sh.k, 99u + (uint64_t)tid); },
+                [&](detail::GemmState<float, float>& s) {
+                    if (!tensorf::parallel::try_gemm<float>(false, false, s.A.data(), s.B.data(), s.C.data(), s.M, s.N, s.K))
+                        framework_gemm_call<float>(s.A.data(), s.B.data(), s.C.data(), s.M, s.N, s.K);
+                    do_not_optimize(s.C[0]);
+                    return work;
+                });
+            pt.ok = m.ok; pt.gflops = m.value / 1e9;
+            if (pt.ok) { if (base == 0) base = pt.gflops; pt.speedup = pt.gflops / base; pt.efficiency = pt.speedup / t;
+                if (mode == GemmMode::Blas && t == 1) blas1 = pt.gflops;
+                if (blas1 > 0) pt.vs_blas = pt.gflops / blas1; }
+            out.push_back(pt);
+        }
+    }
+    ParallelConfig::set_enabled(had_enabled); ParallelConfig::set_num_threads(had_threads);
+    GemmConfig::set_mode(had_mode); GemmConfig::set_min_flops(had_flops);
+    return out;
 }
 
 // ─── 2. Bandwidth ────────────────────────────────────────────────────────────

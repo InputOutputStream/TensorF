@@ -17,7 +17,10 @@ using namespace tensorf::profile::mem;
 static int g_checks = 0, g_failed = 0;
 #define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_failed; std::printf("  FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); } } while (0)
 
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     std::printf("TensorF profiler step 3: no-hook behaviour\n");
     CHECK(!hook_active());
 

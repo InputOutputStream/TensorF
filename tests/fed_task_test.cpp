@@ -244,7 +244,10 @@ static void test_shard_modes() {
     bool threw = false; try { run("bogus", en); } catch (const std::invalid_argument&) { threw = true; } CHECK(threw, "bad shard_mode rejected");
 }
 
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     test_shard_modes(); test_ogb_pipeline(); test_capacity_and_partitioners(); test_shard_provider(); test_strategies(); test_param_view(); test_handshake_and_hooks(); test_graph();
     std::printf("\n%d checks passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

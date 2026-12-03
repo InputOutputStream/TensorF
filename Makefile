@@ -7,23 +7,58 @@
 # ══════════════════════════════════════════════════════════════════════════════
 
 CXX   := g++
-STD   := -std=c++20
+
+# ── Configuration ────────────────────────────────────────────────────────────────────────────────────────────────
+# Build settings come from ONE place: tensorf.toml [build] (+ TENSORF_BUILD_* env, + TF_ARGS="--build.math=strict").
+# `tf_config` (tools/tf_config.cpp, same parser as the runtime) writes bin/tensorf_config.mk with "VAR ?= value" lines, so
+# the old knobs still win:  make BLAS=shim | ARCH= | FAST=1 | DEBUG=1 | OPENMP=0 ...   See docs/CONFIG.md, `make config`.
+TF_TOOL := ./bin/tf_config
+TF_BUILT := $(shell mkdir -p bin; if [ ! -x $(TF_TOOL) ] || [ include/tools/Config.hpp -nt $(TF_TOOL) ] || [ include/tools/ConfigEmit.hpp -nt $(TF_TOOL) ] || [ tools/tf_config.cpp -nt $(TF_TOOL) ]; then $(CXX) -std=c++20 -O1 -Iinclude tools/tf_config.cpp -o $(TF_TOOL) 2>&1 || echo FAILED; fi)
+ifneq ($(findstring FAILED,$(TF_BUILT)),)
+    $(warning tf_config could not be built: using the built-in defaults, tensorf.toml is ignored)
+else
+    TF_RC := $(shell $(TF_TOOL) --emit make $(TF_ARGS) > bin/tensorf_config.mk; echo $$?)
+    ifneq ($(TF_RC),0)
+        $(error invalid configuration (tensorf.toml, TENSORF_* or TF_ARGS), see the message above; `make help-config` lists the keys)
+    endif
+    include bin/tensorf_config.mk
+endif
+
+comma := ,
+CXX_STD ?= 20
+STD   := -std=c++$(CXX_STD)
 # ARCH: -march value. native = fastest on THIS machine (binaries will not run on older CPUs). ARCH= (empty) = portable build.
 # Cross-compiling for Android? Use the NDK toolchain (CXX=aarch64-linux-android24-clang++ ARCH=) rather than this g++.
 ARCH  ?= native
-# FAST=1 adds -ffast-math. Do NOT use it for the tests or the profilers: it lets the compiler assume no NaN/Inf, so
-# std::isnan/isinf/isfinite, Matrix::hasNaN, the fp8/fp16 codecs and the profiler JSON (NaN -> null) silently break.
+# MATH=safe   -fno-math-errno -fno-trapping-math (default)      MATH=strict  no math flags
+# MATH=fast   adds -ffast-math (FAST=1 is the old spelling). Do NOT use it for the tests or the profilers: it lets the
+# compiler assume no NaN/Inf, so std::isnan/isinf/isfinite, Matrix::hasNaN, the fp8/fp16 codecs and the profiler JSON
+# (NaN -> null) silently break.
 FAST  ?= 0
-OPT   := -O3 $(if $(ARCH),-march=$(ARCH)) -fno-math-errno -fno-trapping-math $(if $(filter 1,$(FAST)),-ffast-math)
+MATH  ?= safe
+OPT_LEVEL ?= 3
+ifeq ($(FAST),1)
+    MATH := fast
+endif
+ifeq ($(MATH),fast)
+    $(warning MATH=fast: -ffast-math assumes no NaN/Inf; tests and profilers can silently misbehave)
+endif
+MATH_FLAGS := $(if $(filter safe,$(MATH)),-fno-math-errno -fno-trapping-math)$(if $(filter fast,$(MATH)),-ffast-math)
+OPT   := -O$(OPT_LEVEL) $(if $(ARCH),-march=$(ARCH)) $(MATH_FLAGS)
 WARN  := -Wall -Wextra -Wno-unused-parameter
 DEBUG ?= 0
+SANITIZE ?= none
 
+SAN := $(SANITIZE)
 ifeq ($(DEBUG),1)
-    OPT  := -O0 -g3 -fsanitize=address,undefined
-    LSAN := -fsanitize=address,undefined
-else
-    LSAN :=
+    OPT := -O0 -g3
+    ifeq ($(SAN),none)
+        SAN := asan-ubsan
+    endif
 endif
+SAN_FLAG := $(if $(filter asan-ubsan,$(SAN)),-fsanitize=address$(comma)undefined)$(if $(filter tsan,$(SAN)),-fsanitize=thread)
+LSAN := $(SAN_FLAG)
+OPT += $(SAN_FLAG)
 
 ROOT := .
 BIN  := $(ROOT)/bin
@@ -86,13 +121,29 @@ $(info [BLAS] backend = $(BLAS))
 JSON_INC := $(shell pkg-config --cflags nlohmann_json 2>/dev/null)
 INC      += $(JSON_INC)
 
-CXXFLAGS := $(STD) $(OPT) $(WARN) $(INC) $(BLAS_INC) $(BLAS_DEFS)
-LDFLAGS  := $(LIBS) $(LSAN)
+# Optional OpenMP backend: OPENMP=1 forces it, OPENMP=0 disables it,
+# OPENMP=auto enables it only when the compiler and runtime are available.
+OPENMP ?= auto
+ifeq ($(OPENMP),1)
+    OPENMP_FLAGS := -fopenmp -DTENSORF_USE_OPENMP
+else ifeq ($(OPENMP),auto)
+    OPENMP_SUPPORTED := $(shell printf 'int main(){return 0;}\n' | $(CXX) -x c++ -fopenmp -o /dev/null - >/dev/null 2>&1 && echo yes)
+    ifeq ($(OPENMP_SUPPORTED),yes)
+        OPENMP_FLAGS := -fopenmp -DTENSORF_USE_OPENMP
+    else
+        $(info [PAR] OpenMP unavailable (install libgomp / libomp-dev): using the BLAS threads for GEMM and TensorF's own std::thread pool)
+    endif
+else ifneq ($(OPENMP),0)
+    $(error OPENMP must be auto, 0 or 1)
+endif
+
+CXXFLAGS := $(STD) $(OPT) $(WARN) $(INC) $(BLAS_INC) $(BLAS_DEFS) $(OPENMP_FLAGS) $(TF_DEFS) $(TF_EXTRA_CXXFLAGS)
+LDFLAGS  := $(LIBS) $(LSAN) $(OPENMP_FLAGS) $(TF_EXTRA_LDFLAGS)
 
 $(shell mkdir -p $(BIN))
 
 # ══════════════════════════════════════════════════════════════════════════════
-.PHONY: lib install uninstall all gpt2 llama smollm transformer benchmark tests blas-check elementwise-check elementwise-bench  FORCE datasets gcn-bench \
+.PHONY: config help-config lib install uninstall all gpt2 llama smollm transformer benchmark tests blas-check elementwise-check elementwise-bench  FORCE datasets gcn-bench \
         gateway fed-mobile fed-mobile-test run-gateway clean install-deps check-deps help
 
 all: check-deps gpt2 smollm transformer benchmark tests gateway
@@ -137,6 +188,12 @@ KMP_BUILD ?= $(KAMINPAR_ROOT)/build
 FED_METIS_CXX += -DTENSORF_WITH_KAMINPAR -I$(KAMINPAR_ROOT)/include -I$(KMP_BUILD)
 FED_METIS_LD  += $(shell find $(KMP_BUILD) -name 'libKaMinPar*.a' -o -name 'libkaminpar*.a' 2>/dev/null | tr '\n' ' ') -ltbb -ltbbmalloc -lnuma
 endif
+
+# Effective configuration and where each value comes from (default / file:line / env / cli); keys: `make help-config`.
+config:
+	@$(TF_TOOL) --print-config $(TF_ARGS)
+help-config:
+	@$(TF_TOOL) --help-config
 
 # ── Mobile federated layer (model-agnostic, no BLAS needed) ───────────────────
 fed-mobile: $(BIN)/fed_mobile_sim $(BIN)/fed_gcn_baseline $(BIN)/fed_task_test $(BIN)/fed_partition_bench $(BIN)/ogb2tfg
@@ -225,6 +282,47 @@ $(BIN)/diff_ops: tests/diff_ops.cpp
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 	@echo "[RUN] $(BIN)/diff_ops"
 # 	$(BIN)/diff_ops
+
+
+# ── parallel_test ───────────────────────────────────────────────────────────
+tests: $(BIN)/parallel_test
+$(BIN)/parallel_test: tests/parallel_test.cpp
+	@echo "[CXX] $< → $@"
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+	@echo "[RUN] $(BIN)/parallel_test"
+# 	$(BIN)/parallel_test
+
+# ── gemm_parallel_test ───────────────────────────────────────────────────────────
+tests: $(BIN)/gemm_parallel_test
+$(BIN)/gemm_parallel_test: tests/gemm_parallel_test.cpp
+	@echo "[CXX] $< → $@"
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+	@echo "[RUN] $(BIN)/gemm_parallel_test"
+# 	$(BIN)/gemm_parallel_test
+
+# ── score_card_test ───────────────────────────────────────────────────────────
+tests: $(BIN)/score_card_test
+$(BIN)/score_card_test: tests/score_card_test.cpp
+	@echo "[CXX] $< → $@"
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+	@echo "[RUN] $(BIN)/score_card_test"
+# 	$(BIN)/score_card_test
+
+# ── config_test ───────────────────────────────────────────────────────────
+tests: $(BIN)/config_test
+$(BIN)/config_test: tests/config_test.cpp
+	@echo "[CXX] $< → $@"
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+	@echo "[RUN] $(BIN)/config_test"
+# 	$(BIN)/config_test
+
+# ── profiler_parallel_gemm_test ───────────────────────────────────────────────────────────
+tests: $(BIN)/profiler_parallel_gemm_test
+$(BIN)/profiler_parallel_gemm_test: tests/profiler_parallel_gemm_test.cpp
+	@echo "[CXX] $< → $@"
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+	@echo "[RUN] $(BIN)/profiler_parallel_gemm_test"
+# 	$(BIN)/profiler_parallel_gemm_test
 
 # ── matrix_tests  ───────────────────────────────────────────────────────────
 
@@ -420,13 +518,13 @@ $(BIN)/elementwise_bench: tests/elementwise_bench.cpp
 # Sans ça, installer OpenBLAS (ou changer BLAS=) laisserait de vieux binaires « shim » en place.
 BLAS_STAMP := $(BIN)/.blas_stamp
 $(BLAS_STAMP): FORCE
-	@echo "$(BLAS) $(BLAS_INC) $(OPENBLAS_LIBS) $(OPT)" | cmp -s - $@ || echo "$(BLAS) $(BLAS_INC) $(OPENBLAS_LIBS) $(OPT)" > $@
+	@echo "$(BLAS) $(BLAS_INC) $(OPENBLAS_LIBS) $(STD) $(OPT) $(OPENMP_FLAGS) $(TF_DEFS) $(TF_EXTRA_CXXFLAGS) $(TF_EXTRA_LDFLAGS)" | cmp -s - $@ || echo "$(BLAS) $(BLAS_INC) $(OPENBLAS_LIBS) $(STD) $(OPT) $(OPENMP_FLAGS) $(TF_DEFS) $(TF_EXTRA_CXXFLAGS) $(TF_EXTRA_LDFLAGS)" > $@
 FORCE:
 BIN_TARGETS := gpt2 smollm transformer basic_tests gcntest spmmtest coratrain contract diff_ops \
                matrix_tests scope_test support_tests lowprec_tests backprop_test profiler_probe_test \
                profiler_capability_test profiler_workload_test \
                profiler_memory_nohook_test profiler_memory_test profiler_algorithm_factory_test profiler_memory_runtime_test profiler_android_test blas_check tensorf-gateway \
-               framework_bench_test profiler_suite_test profiler_suite_nohook_test elementwise_equiv_test fast_exp_test elementwise_bench
+               framework_bench_test parallel_test gemm_parallel_test profiler_parallel_gemm_test score_card_test config_test profiler_suite_test profiler_suite_nohook_test elementwise_equiv_test fast_exp_test elementwise_bench
 # Headers are dependencies too: the profiler is header-only, so editing it must rebuild the tests.
 HEADERS := $(shell find include -name '*.hpp' -o -name '*.h' 2>/dev/null)
 $(addprefix $(BIN)/,$(BIN_TARGETS)): $(BLAS_STAMP) $(HEADERS)

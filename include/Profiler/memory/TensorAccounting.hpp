@@ -405,6 +405,16 @@ constexpr uint64_t kSizeMask = (1ull << 56) - 1;
 //   header word 0: size (56 bits) | category (8 bits)
 //   header word 1: kMagic ^ user pointer     (so a stale or foreign header does not match by accident)
 // Over-aligned blocks put the user pointer `align` bytes after the raw start; the header sits right before it.
+// Hides where a pointer came from. With _FORTIFY_SOURCE (Android's default) clang evaluates __builtin_object_size for
+// `user - kHdr`, and for a block whose user size is a visible 0 it concludes "0 bytes left" and bionic aborts the app
+// with "FORTIFY: memcpy: prevented 16-byte write into 0-byte buffer", although the 16 header bytes ARE allocated.
+inline char* opaque(char* p) noexcept {
+#if defined(__GNUC__) || defined(__clang__)
+    __asm__ __volatile__("" : "+r"(p));
+#endif
+    return p;
+}
+
 inline void* hook_alloc(size_t size, size_t align) noexcept {
     if (size > kSizeMask - 4096) return nullptr;
     char* user = nullptr;
@@ -419,7 +429,7 @@ inline void* hook_alloc(size_t size, size_t align) noexcept {
     }
     const Cat c = t_cat;
     uint64_t hdr[2] = {(uint64_t)size | ((uint64_t)c << 56), kMagic ^ (uint64_t)(uintptr_t)user};
-    std::memcpy(user - kHdr, hdr, kHdr);
+    std::memcpy(opaque(user) - kHdr, hdr, kHdr);
     record_alloc(size, c);
     return user;
 }
@@ -428,7 +438,7 @@ inline void hook_free(void* p, size_t align) noexcept {
     if (!p) return;
     char* user = static_cast<char*>(p);
     uint64_t hdr[2];
-    std::memcpy(hdr, user - kHdr, kHdr);
+    std::memcpy(hdr, opaque(user) - kHdr, kHdr);
     if (hdr[1] != (kMagic ^ (uint64_t)(uintptr_t)user)) {      // not ours
         g_state.foreign_frees.fetch_add(1, std::memory_order_relaxed);
         std::free(p);
@@ -436,8 +446,8 @@ inline void hook_free(void* p, size_t align) noexcept {
     }
     record_free((size_t)(hdr[0] & kSizeMask), (Cat)(hdr[0] >> 56));
     const uint64_t dead[2] = {0, 0};
-    std::memcpy(user - kHdr, dead, kHdr);                      // a double free no longer matches the magic
-    std::free(align <= 16 ? static_cast<void*>(user - kHdr) : static_cast<void*>(user - align));
+    std::memcpy(opaque(user) - kHdr, dead, kHdr);                      // a double free no longer matches the magic
+    std::free(align <= 16 ? static_cast<void*>(opaque(user) - kHdr) : static_cast<void*>(opaque(user) - align));
 }
 
 inline void* hook_new(size_t n, size_t align) {

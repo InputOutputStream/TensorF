@@ -663,8 +663,10 @@ template <class T> void run_all(const char* name, double tensor_k)
     graph_tests<T>(name);
 }
 
-int main()
-{
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     codec_tests<fp8_e4m3>("fp8_e4m3"); codec_tests<fp8_e5m2>("fp8_e5m2"); codec_tests<fp8_e3m4>("fp8_e3m4");
     codec_tests<fp4_e2m1>("fp4_e2m1");  codec_tests<FP4<3, 0>>("fp4_e3m0");
     float16_codec();

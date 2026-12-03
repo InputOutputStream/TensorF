@@ -213,6 +213,7 @@ static void test_bad_alloc() {
     try { char* p = new char[big]; do_not_optimize(p); delete[] p; } catch (const std::bad_alloc&) { threw = true; }
     CHECK(threw);
     char* q = new (std::nothrow) char[big];
+    do_not_optimize(q);                                          // clang -O3 otherwise folds the nothrow new
     CHECK(q == nullptr);
     CHECK_EQ(live_total(), base);                                                     // a failed allocation counts nothing
 }
@@ -509,7 +510,7 @@ static void test_census() {
 // ═════════════════════════════════════════════════════════════════════════════
 
 static void test_matmul_backward_temporaries() {
-    SECTION("E1 model vs measurement: matmul_grads temporaries = 2MK + 2KN elements");
+    SECTION("E1 model vs measurement: matmul_grads temporaries = max(MK + 2KN, 2MK + KN) elements");
     const size_t shapes[][3] = {{64, 64, 64}, {128, 32, 64}, {32, 200, 100}, {200, 16, 256}};
     for (const auto& sh : shapes) {
         const size_t M = sh[0], K = sh[1], N = sh[2];
@@ -522,9 +523,9 @@ static void test_matmul_backward_temporaries() {
         wl::RunSpec r; r.mode = wl::Mode::TRAIN;
         const double modelled = wl::dense((double)M, (double)K, (double)N, r, "d", false).mem.scratch;
         // The layer model takes max(forward output M*N, backward temporaries); matmul_grads alone only has the latter.
-        CHECK_REL(modelled, std::max((double)M * N, 2.0 * M * K + 2.0 * K * N) * 4.0, 0.005);
+        CHECK_REL(modelled, std::max((double)M * N, std::max((double)M * K + 2.0 * K * N, 2.0 * M * K + (double)K * N)) * 4.0, 0.005);
         CHECK(modelled >= measured * 0.995);                                               // never below what the hook saw
-        CHECK_REL(measured, (2.0 * M * K + 2.0 * K * N) * 4.0, 0.005);
+        CHECK_REL(measured, std::max((double)M * K + 2.0 * K * N, 2.0 * M * K + (double)K * N) * 4.0, 0.005);
     }
 }
 
@@ -580,7 +581,10 @@ static void test_old_model_would_have_failed() {
     CHECK(growth > 10.0 * old_scratch_only);
 }
 
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     std::printf("TensorF profiler step 3: memory accounting tests\n================================================\n");
     test_hook_exact_counts();
     test_scopes();

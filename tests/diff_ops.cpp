@@ -10,7 +10,10 @@ static unsigned long long st = 88172645463325252ULL;
 static float rnd(){ st ^= st<<13; st ^= st>>7; st ^= st<<17; return (float)((st>>11)%2001)/100.f - 10.f; }
 static M gen(shape_t s){ size_t n=1; for(auto d:s) n*=d; std::vector<float> v(n); for(auto&x:v) x=rnd(); return M(v,s); }
 static void pr(const char* name, const M& m){ std::printf("%s shape(",name); for(auto d:m.shape) std::printf("%zu,",d); std::printf(") n=%zu :",m.data.size()); for(size_t i=0;i<m.data.size()&&i<4000;i++) std::printf(" %.6g",m.data[i]); std::printf("\n"); }
-int main(){
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
   M a=gen({5,7}), b=gen({7,3}), c=gen({5,7}), r=gen({7}), col=gen({5,1}), t3=gen({3,4,5}), t3b=gen({3,5,2}), t4=gen({2,3,4,5});
   pr("add",a+c); pr("sub",a-c); pr("mul",a*c); pr("neg",-a);
   pr("add_bcast_row",a+r); pr("mul_bcast_col",a*col); pr("sub_col_row",col-r); pr("add3_2d",t3+gen({4,5}));

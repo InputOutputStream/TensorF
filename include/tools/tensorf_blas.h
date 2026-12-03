@@ -41,6 +41,22 @@ inline std::string describe() {
     return s;
 }
 
+// Process-wide BLAS thread count (OpenBLAS only; the shim is single-threaded). The setting is GLOBAL.
+inline int get_threads() {
+#if defined(TENSORF_USE_OPENBLAS)
+    return openblas_get_num_threads();
+#else
+    return 1;
+#endif
+}
+inline void set_threads(int n) {
+#if defined(TENSORF_USE_OPENBLAS)
+    openblas_set_num_threads(n < 1 ? 1 : n);
+#else
+    (void)n;
+#endif
+}
+
 // Pins the BLAS thread count for a scope, then restores it. No-op for the shim (always one thread).
 // OpenBLAS runs its own pthread pool, so anything that must measure or run single-threaded needs this.
 class ScopedThreads {

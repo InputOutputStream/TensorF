@@ -318,7 +318,10 @@ static void test_shards() {
     ::close(sv[0]); ::close(sv[1]);
 }
 
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     test_fp16();
     test_weighted_avg(false);
     test_weighted_avg(true);

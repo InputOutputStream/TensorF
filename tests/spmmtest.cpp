@@ -68,7 +68,10 @@ static Graph<float> random_graph(size_t N, size_t F, size_t avg_deg, unsigned se
     return g;
 }
 
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     gradcheck(false, false);
     gradcheck(false, true);
     gradcheck(true,  true);

@@ -1,0 +1,141 @@
+{
+	"backtrace" : 3,
+	"backtraceGraph" : 
+	{
+		"commands" : 
+		[
+			"add_custom_target",
+			"ExternalProject_Add",
+			"tensorf_android_openblas"
+		],
+		"files" : 
+		[
+			"/home/thot/Android/Sdk/cmake/3.22.1/share/cmake-3.22/Modules/ExternalProject.cmake",
+			"/home/thot/Tensor_Flow_Project/TensorF/CMakeLists.txt"
+		],
+		"nodes" : 
+		[
+			{
+				"file" : 1
+			},
+			{
+				"command" : 2,
+				"file" : 1,
+				"line" : 288,
+				"parent" : 0
+			},
+			{
+				"command" : 1,
+				"file" : 1,
+				"line" : 247,
+				"parent" : 1
+			},
+			{
+				"command" : 0,
+				"file" : 0,
+				"line" : 3530,
+				"parent" : 2
+			}
+		]
+	},
+	"folder" : 
+	{
+		"name" : "ExternalProjectTargets/tensorf_openblas_build"
+	},
+	"id" : "tensorf_openblas_build::@15017c474f41ba9a8269",
+	"name" : "tensorf_openblas_build",
+	"paths" : 
+	{
+		"build" : "tensorf",
+		"source" : "/home/thot/Tensor_Flow_Project/TensorF"
+	},
+	"sourceGroups" : 
+	[
+		{
+			"name" : "",
+			"sourceIndexes" : 
+			[
+				0
+			]
+		},
+		{
+			"name" : "CMake Rules",
+			"sourceIndexes" : 
+			[
+				1,
+				2,
+				3,
+				4,
+				5,
+				6,
+				7,
+				8,
+				9
+			]
+		}
+	],
+	"sources" : 
+	[
+		{
+			"backtrace" : 3,
+			"isGenerated" : true,
+			"path" : "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/tensorf/CMakeFiles/tensorf_openblas_build",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 0,
+			"isGenerated" : true,
+			"path" : "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/tensorf/CMakeFiles/tensorf_openblas_build.rule",
+			"sourceGroupIndex" : 1
+		},
+		{
+			"backtrace" : 0,
+			"isGenerated" : true,
+			"path" : "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/tensorf/CMakeFiles/tensorf_openblas_build-complete.rule",
+			"sourceGroupIndex" : 1
+		},
+		{
+			"backtrace" : 0,
+			"isGenerated" : true,
+			"path" : "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/openblas-arm64-v8a/src/tensorf_openblas_build-stamp/tensorf_openblas_build-build.rule",
+			"sourceGroupIndex" : 1
+		},
+		{
+			"backtrace" : 0,
+			"isGenerated" : true,
+			"path" : "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/openblas-arm64-v8a/src/tensorf_openblas_build-stamp/tensorf_openblas_build-configure.rule",
+			"sourceGroupIndex" : 1
+		},
+		{
+			"backtrace" : 0,
+			"isGenerated" : true,
+			"path" : "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/openblas-arm64-v8a/src/tensorf_openblas_build-stamp/tensorf_openblas_build-download.rule",
+			"sourceGroupIndex" : 1
+		},
+		{
+			"backtrace" : 0,
+			"isGenerated" : true,
+			"path" : "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/openblas-arm64-v8a/src/tensorf_openblas_build-stamp/tensorf_openblas_build-install.rule",
+			"sourceGroupIndex" : 1
+		},
+		{
+			"backtrace" : 0,
+			"isGenerated" : true,
+			"path" : "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/openblas-arm64-v8a/src/tensorf_openblas_build-stamp/tensorf_openblas_build-mkdir.rule",
+			"sourceGroupIndex" : 1
+		},
+		{
+			"backtrace" : 0,
+			"isGenerated" : true,
+			"path" : "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/openblas-arm64-v8a/src/tensorf_openblas_build-stamp/tensorf_openblas_build-patch.rule",
+			"sourceGroupIndex" : 1
+		},
+		{
+			"backtrace" : 0,
+			"isGenerated" : true,
+			"path" : "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/openblas-arm64-v8a/src/tensorf_openblas_build-stamp/tensorf_openblas_build-update.rule",
+			"sourceGroupIndex" : 1
+		}
+	],
+	"type" : "UTILITY"
+}

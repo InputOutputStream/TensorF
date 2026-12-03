@@ -675,11 +675,10 @@ inline BatteryInfo read_battery(const std::string& root) {
 
 inline bool is_android(const std::string& root) {
 #if defined(__ANDROID__)
-    (void)root; return true;
-#else
+    if (root.empty()) return true;   // live device; a non-empty root is a fake/mounted tree and must be judged by its contents
+#endif
     if (!read_file(root + "/system/build.prop").empty()) return true;
     return read_file(root + "/proc/sys/kernel/osrelease").find("android") != std::string::npos;
-#endif
 }
 
 inline std::string os_pretty_name(const std::string& root) {
@@ -699,7 +698,8 @@ inline std::string os_pretty_name(const std::string& root) {
 class ThermalProbe {
 public:
     explicit ThermalProbe(std::string root = "") : root_(std::move(root)) {}
-    struct Reading { double max_cpu_like_c = std::numeric_limits<double>::quiet_NaN();
+    struct Reading { std::string max_zone;   // sysfs type of the hottest non-battery zone (for "which sensor stopped me?")
+                     double max_cpu_like_c = std::numeric_limits<double>::quiet_NaN();
                      double battery_c      = std::numeric_limits<double>::quiet_NaN(); bool ok = false; };
     Reading read() const {
         Reading r;
@@ -707,7 +707,7 @@ public:
             const std::string n = to_lower(z.name);
             const bool battery_like = n.find("batt") != std::string::npos;
             if (battery_like) continue;
-            if (!r.ok || z.temp_c > r.max_cpu_like_c) r.max_cpu_like_c = z.temp_c;
+            if (!r.ok || z.temp_c > r.max_cpu_like_c) { r.max_cpu_like_c = z.temp_c; r.max_zone = z.name; }
             r.ok = true;
         }
         BatteryInfo b = linux_adapter::read_battery(root_);

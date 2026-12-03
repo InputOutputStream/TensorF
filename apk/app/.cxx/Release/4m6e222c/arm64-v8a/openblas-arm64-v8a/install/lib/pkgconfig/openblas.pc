@@ -1,0 +1,16 @@
+libdir=/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/openblas-arm64-v8a/install/lib
+libprefix=
+libnamesuffix=
+libsuffix=
+includedir=/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/openblas-arm64-v8a/install/include
+omp_opt=
+openblas_config= USE_64BITINT= DYNAMIC_ARCH= DYNAMIC_OLDER= NO_CBLAS= NO_LAPACK=1 NO_LAPACKE=1 NO_AFFINITY=1 USE_OPENMP=0 ARMV8 MAX_THREADS=8
+version=0.3.30
+extralib=-lm -lm
+Name: openblas
+Description: OpenBLAS is an optimized BLAS library based on GotoBLAS2 1.13 BSD version
+Version: ${version}
+URL: https://github.com/xianyi/OpenBLAS
+Libs: -L${libdir} -l${libprefix}openblas${libsuffix}${libnamesuffix}
+Libs.private: ${extralib}
+Cflags: -I${includedir} ${omp_opt}

@@ -6,7 +6,10 @@
 using namespace tensorf::profile;
 using namespace tensorf::profile::mem;
 
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     int checks = 0, failed = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failed; std::printf("FAIL: %s\n", #x); } } while (0)
 

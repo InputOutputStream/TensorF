@@ -1,0 +1,188 @@
+# TensorF configuration. Copy to ./tensorf.toml (or ~/.config/tensorf/tensorf.toml, or point TENSORF_CONFIG at it).
+# Precedence: defaults < this file < environment (TENSORF_<SECTION>_<KEY>) < command line (--section.key=value).
+# Inspect:  <program> --print-config   (values and where they come from)    <program> --help-config   (all keys)
+#           make config                                                         (the same, for the build)
+# [parallel] [gemm] [blas] [thermal] [profiler] [score] [gateway] [collector] are read when a program RUNS.
+# [build] and [android] are read when you BUILD (make / cmake / run_android.sh): change them, then rebuild.
+# Secrets are never read from this file: TENSORF_COLLECTOR_TOKEN, TENSORF_COLLECTOR_UPLOAD_TOKEN,
+# TENSORF_COLLECTOR_SALT, TENSORF_GATEWAY_TOKEN.
+
+[parallel]
+# master switch for parallel CPU kernels
+enabled = true
+# worker threads; 0 = let the backend decide (OMP_NUM_THREADS is honoured then, else all cores)
+#   replaces: ParallelConfig::set_num_threads, OMP_NUM_THREADS
+threads = 0
+# element-wise ops below this many elements stay serial
+min_parallel_size = 16384
+
+[gemm]
+# auto | blas | tiled-blas | tiled  (auto: OpenBLAS alone when real, tiled otherwise)  [auto|blas|tiled-blas|tiled]
+mode = "auto"
+# 2*M*N*K below this stays on the serial/BLAS path
+min_flops = 4194304
+# tile rows of C per task
+tile_m = 64
+# tile columns of C per task
+tile_n = 256
+
+[blas]
+# OpenBLAS threads (global); 0 = leave the library default / OPENBLAS_NUM_THREADS
+#   replaces: OPENBLAS_NUM_THREADS
+threads = 0
+
+[profiler]
+# whole profile
+total_budget_s = 60
+# capability stage
+capability_budget_s = 20
+# run the sustained (throttling) probe: longest phase, needed for the thermal score
+sustained = false
+# validate the workload model against real ops
+run_probe = true
+# validation stage
+probe_budget_s = 25
+# measure tiled-GEMM scaling per thread count
+parallel_scaling = true
+# scaling stage
+scaling_budget_s = 8
+# tensor accounting stage (needs the allocation hook)
+measure_memory = true
+# writable directory for the storage probe; empty = skip it
+scratch_dir = ""
+
+[score]
+# eligibility gate: minimum battery when not charging
+min_battery_pct = 30
+# eligibility gate: max memory stall %
+max_psi = 10
+# eligibility gate: device must be charging
+require_charging = true
+# eligibility gate: network must be unmetered
+require_unmetered = true
+
+[collector]
+# server the clients / APK talk to
+url = "http://127.0.0.1:8088"
+# collector listen address (non-loopback requires TENSORF_COLLECTOR_TOKEN)
+bind = "127.0.0.1"
+# collector port
+port = 8088
+# collector database file
+db = "profiles.sqlite"
+
+[thermal]
+# stop profiling runs when a temperature limit is reached; false disables every limit
+#   replaces: TENSORF_THERMAL_GUARD=off
+guard = true
+# stop when the hottest CPU-like sensor reaches this (deg C)
+#   replaces: TENSORF_MAX_TEMP_C, --max-temp=
+max_cpu_c = 85
+# stop when the battery reaches this while discharging (deg C)
+#   replaces: TENSORF_MAX_BATTERY_TEMP_C, --max-battery-temp=
+max_battery_c = 60
+# stop when the hottest sensor rose this much since the start of the run (deg C)
+#   replaces: TENSORF_MAX_RISE_C, --max-rise=
+max_rise_c = 30
+
+[gateway]
+# gateway listen port
+#   replaces: TENSORF_GATEWAY_PORT, --port, make PORT=
+port = 8080
+# gateway listen address (non-loopback requires TENSORF_GATEWAY_TOKEN)
+#   replaces: TENSORF_GATEWAY_BIND, --bind
+bind = "127.0.0.1"
+# allowed browser origin (CORS); empty = none
+#   replaces: TENSORF_GATEWAY_ORIGIN
+origin = ""
+# directory of the binaries the gateway may launch; empty = built-in default
+#   replaces: TENSORF_BIN_DIR, --bin-dir
+bin_dir = ""
+
+[build]
+# auto | openblas | shim | none  [auto|openblas|shim|none]
+#   replaces: make BLAS=, -DTENSORF_BLAS=
+blas = "auto"
+# existing OpenBLAS install (include/ + lib/); empty = system / build from source on Android
+#   replaces: OPENBLAS_ROOT=, -DTENSORF_OPENBLAS_ROOT=
+openblas_root = ""
+# auto | openmp | std-threads | serial  [auto|openmp|std-threads|serial]
+#   replaces: make OPENMP=0|1, -DTENSORF_ENABLE_OPENMP, -DTENSORF_USE_OPENMP, -DTENSORF_NO_THREADS
+parallel_backend = "auto"
+# -march value for HOST builds; empty = portable binary (Android ignores it)
+#   replaces: make ARCH=
+arch = "native"
+# -O level
+#   replaces: make OPT=, CMAKE_CXX_FLAGS_RELEASE
+opt_level = 3
+# safe: -fno-math-errno -fno-trapping-math | strict: no math flags | fast: -ffast-math. 'fast' lets the compiler assume no NaN/Inf: it breaks isnan/isinf/hasNaN, the fp8/fp16 codecs and the profiler JSON, so do not use it for tests or profilers  [safe|strict|fast]
+#   replaces: make FAST=1, -ffast-math
+math = "safe"
+# -O0 -g3 with AddressSanitizer + UBSan
+#   replaces: make DEBUG=1, CMAKE_BUILD_TYPE=Debug
+debug = false
+# none | asan-ubsan | tsan (debug=true implies asan-ubsan)  [none|asan-ubsan|tsan]
+#   replaces: -fsanitize=...
+sanitize = "none"
+# C++ standard (the code needs 20 or newer)
+#   replaces: -std=c++20
+cxx_std = 20
+# float exp via a vectorised polynomial (~5-8x faster, tiny error)
+#   replaces: -DTENSORF_FAST_EXP
+fast_exp = false
+# vector division by zero follows IEEE (inf/NaN) instead of throwing
+#   replaces: -DMATRIX_IEEE_DIVISION
+ieee_division = false
+# do not define global operators on std::vector
+#   replaces: -DMATRIX_NO_VECTOR_OPERATORS
+no_vector_operators = false
+# your OpenBLAS is built for concurrent callers (USE_OPENMP=1 or USE_LOCKING=1): allows gemm.mode=tiled-blas
+#   replaces: -DTENSORF_OPENBLAS_CONCURRENT_SAFE
+openblas_concurrent_safe = false
+# METIS install (include/metis.h, lib/libmetis)
+#   replaces: make METIS_ROOT=
+metis_root = "/usr"
+# Scotch include dir
+#   replaces: make SCOTCH_INC=
+scotch_inc = "/usr/include/scotch"
+# KaMinPar source tree; empty = not used
+#   replaces: make KAMINPAR_ROOT=
+kaminpar_root = ""
+# KaMinPar build dir; empty = <kaminpar_root>/build
+#   replaces: make KMP_BUILD=
+kaminpar_build = ""
+# anything else for the compiler, verbatim (escape hatch)
+#   replaces: make CXXFLAGS+=...
+extra_cxxflags = ""
+# anything else for the linker, verbatim (escape hatch)
+#   replaces: make LDFLAGS+=...
+extra_ldflags = ""
+
+[android]
+# target ABI  [arm64-v8a|armeabi-v7a|x86_64]
+#   replaces: ABI=, -DANDROID_ABI=
+abi = "arm64-v8a"
+# minimum Android API level
+#   replaces: API=, -DANDROID_PLATFORM=
+api_level = 24
+# NDK folder; empty = $ANDROID_NDK_HOME, else ~/Android/Sdk/ndk/29.0.14206865
+#   replaces: ANDROID_NDK_HOME=
+ndk_home = ""
+# where run_android.sh pushes binaries on the device
+#   replaces: REMOTE= (hard-coded)
+remote_dir = "/data/local/tmp/tensorf"
+# OpenBLAS version built for Android
+#   replaces: -DTENSORF_OPENBLAS_VERSION=
+openblas_version = "0.3.30"
+# OpenBLAS TARGET (e.g. CORTEXA76); empty = per-ABI default
+#   replaces: -DTENSORF_OPENBLAS_TARGET=
+openblas_target = ""
+# pick OpenBLAS kernels per CPU at run time (bigger, slower to build)
+#   replaces: -DTENSORF_OPENBLAS_DYNAMIC_ARCH=
+openblas_dynamic_arch = false
+# multithreaded OpenBLAS
+#   replaces: -DTENSORF_OPENBLAS_THREADS=
+openblas_threads = true
+# max BLAS threads compiled in
+#   replaces: -DTENSORF_OPENBLAS_NUM_THREADS=
+openblas_max_threads = 8

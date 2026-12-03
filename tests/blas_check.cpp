@@ -54,7 +54,10 @@ template <class T> static double bench_gemm(size_t n) {
     return 2.0 * (double)n * n * n * reps / el / 1e9;
 }
 
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
 int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     std::string expect; size_t n = 512;
     for (int i = 1; i < argc; ++i) {
         if (!std::strncmp(argv[i], "--expect=", 9)) expect = argv[i] + 9;

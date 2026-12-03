@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.22)
+project(tfprofile CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Reuse the repository's dependency logic (NDK OpenBLAS build, static libomp, thread fallback chain).
+set(TENSORF_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../.." CACHE PATH "TensorF repository root")
+add_subdirectory(${TENSORF_ROOT} tensorf EXCLUDE_FROM_ALL)
+add_library(tfprofile SHARED native_profiler.cpp)
+target_include_directories(tfprofile PRIVATE ${TENSORF_ROOT}/include ${TENSORF_ROOT}/include/core ${TENSORF_ROOT}/include/tools)
+target_link_libraries(tfprofile PRIVATE tensorf_deps log)

@@ -44,11 +44,11 @@ public:
         if (!vm_ || !context_) return;
         JNIEnv* env = nullptr; bool attached = false;
         if (vm_->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_EDETACHED) {
-            if (vm_->functions->AttachCurrentThread(vm_, reinterpret_cast<void**>(&env), nullptr) != JNI_OK) return;
+            if (vm_->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
             attached = true;
         }
         if (env) { if (collector_class_) env->DeleteGlobalRef(collector_class_); if (context_) env->DeleteGlobalRef(context_); }
-        if (attached) vm_->functions->DetachCurrentThread(vm_);
+        if (attached) vm_->DetachCurrentThread();
     }
     JavaVM* vm() const { return vm_; }
     jobject context() const { return context_; }
@@ -63,11 +63,11 @@ class EnvScope {
 public:
     explicit EnvScope(JavaVM* vm) : vm_(vm) {
         if (!vm_ || vm_->GetEnv(reinterpret_cast<void**>(&env_), JNI_VERSION_1_6) != JNI_OK) {
-            if (vm_->functions->AttachCurrentThread(vm_, reinterpret_cast<void**>(&env_), nullptr) != JNI_OK) throw std::runtime_error("could not attach profiler thread to JVM");
+            if (vm_->AttachCurrentThread(&env_, nullptr) != JNI_OK) throw std::runtime_error("could not attach profiler thread to JVM");
             attached_ = true;
         }
     }
-    ~EnvScope() { if (attached_) vm_->functions->DetachCurrentThread(vm_); }
+    ~EnvScope() { if (attached_) vm_->DetachCurrentThread(); }
     JNIEnv* get() const { return env_; }
 private:
     JavaVM* vm_ = nullptr;
@@ -176,7 +176,7 @@ inline std::function<void(RuntimeTelemetry&)> make_android_runtime_collector(JNI
             e->DeleteLocalRef(list_cls); e->DeleteLocalRef(unavailable);
         }
         jni_detail::check(e, "finishing Android telemetry conversion");
-        e->DeleteLocalRef(snapshot_cls); e->DeleteLocalRef(snapshot); e->DeleteLocalRef(collector); e->DeleteLocalRef(collector_cls);
+        e->DeleteLocalRef(snapshot_cls); e->DeleteLocalRef(snapshot); e->DeleteLocalRef(collector);   // NOT collector_cls: that is the GLOBAL ref owned by GlobalContext (CheckJNI aborts the app on DeleteLocalRef(global))
     };
 }
 

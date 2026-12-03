@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "core/Types/scalar.hpp"
+#include "parallel/Parallel.hpp"
 
 namespace vecmath {
 
@@ -87,6 +88,10 @@ template <class T> inline bool le_q(const T& a, const T& b) {
 
 template <class O, class I, class F>
 inline void map1(O* __restrict o, const I* __restrict a, size_t n, F f) {
+    if (tensorf::parallel::ParallelConfig::should_parallel(n)) {
+        tensorf::parallel::parallel_for<size_t>(0, n, [&](size_t i) { o[i] = f(a[i]); });
+        return;
+    }
     size_t i = 0;
     for (; i + kBlock <= n; i += kBlock)
         for (size_t k = 0; k < kBlock; ++k) o[i + k] = f(a[i + k]);
@@ -95,6 +100,10 @@ inline void map1(O* __restrict o, const I* __restrict a, size_t n, F f) {
 
 template <class O, class I, class F>
 inline void map2(O* __restrict o, const I* __restrict a, const I* __restrict b, size_t n, F f) {
+    if (tensorf::parallel::ParallelConfig::should_parallel(n)) {
+        tensorf::parallel::parallel_for<size_t>(0, n, [&](size_t i) { o[i] = f(a[i], b[i]); });
+        return;
+    }
     size_t i = 0;
     for (; i + kBlock <= n; i += kBlock)
         for (size_t k = 0; k < kBlock; ++k) o[i + k] = f(a[i + k], b[i + k]);
@@ -104,6 +113,10 @@ inline void map2(O* __restrict o, const I* __restrict a, const I* __restrict b, 
 // a[i] = f(a[i], b[i]); a and b are different vectors (an exact self-alias is routed to map1 by the callers).
 template <class T, class F>
 inline void update2(T* __restrict a, const T* __restrict b, size_t n, F f) {
+    if (tensorf::parallel::ParallelConfig::should_parallel(n)) {
+        tensorf::parallel::parallel_for<size_t>(0, n, [&](size_t i) { a[i] = f(a[i], b[i]); });
+        return;
+    }
     size_t i = 0;
     for (; i + kBlock <= n; i += kBlock)
         for (size_t k = 0; k < kBlock; ++k) a[i + k] = f(a[i + k], b[i + k]);
@@ -112,6 +125,10 @@ inline void update2(T* __restrict a, const T* __restrict b, size_t n, F f) {
 
 template <class T, class F>
 inline void update1(T* __restrict a, size_t n, F f) {
+    if (tensorf::parallel::ParallelConfig::should_parallel(n)) {
+        tensorf::parallel::parallel_for<size_t>(0, n, [&](size_t i) { a[i] = f(a[i]); });
+        return;
+    }
     size_t i = 0;
     for (; i + kBlock <= n; i += kBlock)
         for (size_t k = 0; k < kBlock; ++k) a[i + k] = f(a[i + k]);

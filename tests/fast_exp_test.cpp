@@ -25,7 +25,10 @@ static double ulp_err(float got, double x) {
     return std::fabs((double)got - ref) / ulp;
 }
 
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
 #ifdef TENSORF_FAST_EXP
     std::printf("TENSORF_FAST_EXP is ON\n");
 #else

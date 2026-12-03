@@ -7,7 +7,10 @@
 #include <iostream>
 #include <random>
 
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     const size_t PER = 30, F = 8, C = 2, N = PER * C;
     std::mt19937 rng(7);
     std::normal_distribution<float> noise(0.f, 0.35f);

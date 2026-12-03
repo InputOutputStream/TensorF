@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "Profiler/capability/CapabilitySuite.hpp"
+#include "Profiler/capability/StorageProbe.hpp"
 #include "Profiler/device/DeviceFingerprint.hpp"
 #include "Profiler/platform/android/AndroidCollector.hpp"
 #include "Profiler/platform/android/AndroidRuntimeTelemetry.hpp"
@@ -63,6 +64,11 @@ struct ProfileOptions {
     std::string sysroot;                   // "" = this machine; tests point it at a fixture
     bool   verbose             = false;
     bool   collect_process_pss = true;
+    bool   run_parallel_scaling = true;    // stage 3b: tiled parallel GEMM speedup / efficiency per thread count
+    double scaling_budget_s    = 8.0;
+    // Live progress for a host UI: ("start"|"end", stage, status, seconds, note). Called on the profiling thread.
+    std::function<void(const std::string&, const std::string&, const std::string&, double, const std::string&)> progress;
+    std::string scratch_dir;               // non-empty: run the sequential storage probe in this directory
     mem::BudgetPolicy memory_budget_policy;
     std::function<void(android::RuntimeTelemetry&)> android_runtime_collector; // optional JNI/native host adapter
 };
@@ -83,6 +89,8 @@ struct Profile {
     ios::IOSSystem apple_end;
     ios::IOSSystem apple; bool have_ios = false;
     CapabilityVector  cv;           bool have_capability = false;
+    std::vector<kernels::ParallelGemmPoint> gemm_scaling;   // framework_gemm_scaling(): per mode x thread count
+    StorageIo storage_io;           bool have_storage_io = false;
     wl::ProbeReport   probe;        bool have_probe = false;
     mem::MemoryMeasurement memory;  bool have_memory = false;
     mem::MemoryReport memory_runtime; bool have_memory_runtime = false;
@@ -155,6 +163,7 @@ public:
         Stopwatch total;
         auto remaining = [&] { return opt.total_budget_s - total.elapsed(); };
         auto record = [&](const char* name, const char* status, double secs, const std::string& note) {
+            if (opt.progress) { try { opt.progress("end", name, status, secs, note); } catch (...) {} }
             p.stages.push_back({name, status, secs, note});
             if (opt.verbose) std::printf("[profiler] %-11s %-8s %6.2fs  %s\n", name, status, secs, note.c_str());
         };
@@ -162,6 +171,7 @@ public:
         // 1. device (always runs: cheap, and every later stage needs it)
         {
             auto phase = phase_recorder.phase("device");
+            if (opt.progress) { try { opt.progress("start", "device", "", 0.0, ""); } catch (...) {} }
             Stopwatch sw;
             p.fp = opt.sysroot.empty() ? detect_device() : detect_device_linux(opt.sysroot);
             if (p.fp.os == OS::Android) {
@@ -263,6 +273,7 @@ public:
         }();
         {
         auto phase = phase_recorder.phase("memory");
+            if (opt.progress) { try { opt.progress("start", "memory", "", 0.0, ""); } catch (...) {} }
         if (!opt.measure_memory) record("memory", "skipped", 0, "disabled by options");
         else if (p.have_ios) record("memory", "skipped", 0, "iOS process-memory accounting backend is not implemented; native available-memory snapshot is included");
         else if (!thermal_now.empty()) record("memory", "skipped", 0, "device too hot: " + thermal_now);
@@ -310,6 +321,7 @@ public:
         // 3. capability
         {
             auto phase = phase_recorder.phase("capability");
+            if (opt.progress) { try { opt.progress("start", "capability", "", 0.0, ""); } catch (...) {} }
             const double budget = std::min(opt.capability_budget_s, remaining());
             if (p.have_ios) {
                 record("capability", "skipped", 0, "native iOS capability/thermal benchmark backend is not implemented yet");
@@ -335,9 +347,40 @@ public:
         }
         const bool thermal_stop = p.stopped_reason.find("thermal") != std::string::npos;
 
+        // 3b. parallel GEMM scaling of the framework's own backend (OpenMP / std pool / BLAS) on this device
+        {
+            auto phase = phase_recorder.phase("parallel_scaling");
+            if (opt.progress) { try { opt.progress("start", "parallel_scaling", "", 0.0, ""); } catch (...) {} }
+            const double budget = std::min(opt.scaling_budget_s, remaining());
+            if (!opt.run_parallel_scaling) record("parallel_scaling", "skipped", 0, "disabled by options");
+            else if (!p.have_capability || thermal_stop) record("parallel_scaling", "skipped", 0, thermal_stop ? "device too hot" : "no capability data");
+            else if (budget < opt.min_stage_s) record("parallel_scaling", "skipped", 0, "not enough time budget left");
+            else {
+                Stopwatch sw;
+                std::vector<int> ts{1};
+                for (int t = 2; t < p.fp.usable_threads; t *= 2) ts.push_back(t);
+                if (p.fp.usable_threads > 1) ts.push_back(p.fp.usable_threads);
+                const double window = std::max(0.05, std::min(0.25, budget / (3.0 * ts.size() * 2.0 + 1.0)));
+                try {
+                    p.gemm_scaling = kernels::framework_gemm_scaling({512, 512, 512, "sq512"}, ts, window, 2, Deadline(budget),
+                                                                   size_t(p.fp.memory.safe_budget_bytes ? p.fp.memory.safe_budget_bytes / 4 : (size_t(256) << 20)));
+                    record("parallel_scaling", p.gemm_scaling.empty() ? "failed" : "ok", sw.elapsed(),
+                           std::string("backend ") + tensorf::parallel::ParallelConfig::backend_name());
+                } catch (const std::exception& e) { record("parallel_scaling", "failed", sw.elapsed(), e.what()); }
+            }
+        }
+        // 3c. storage throughput (only when the host gives a writable scratch directory)
+        if (!opt.scratch_dir.empty()) {
+            Stopwatch sw;
+            p.storage_io = storage_probe(opt.scratch_dir);
+            p.have_storage_io = p.storage_io.ok;
+            record("storage", p.storage_io.ok ? "ok" : "failed", sw.elapsed(), p.storage_io.note);
+        }
+
         // 4. validation of the workload model against real ops
         {
         auto phase = phase_recorder.phase("validation");
+            if (opt.progress) { try { opt.progress("start", "validation", "", 0.0, ""); } catch (...) {} }
         if (!opt.run_probe) record("validation", "skipped", 0, "disabled by options");
         else if (!p.have_capability) record("validation", "skipped", 0, thermal_stop ? "device too hot" : "no capability data to validate");
         else if (thermal_stop) record("validation", "skipped", 0, "device too hot");
@@ -493,6 +536,14 @@ public:
             }
         }
         if (p.have_capability) ::tensorf::profile::to_json(j, p.cv);
+        if (!p.gemm_scaling.empty()) {
+            j.begin_array("parallel_scaling");
+            for (const auto& g : p.gemm_scaling)
+                j.begin_object().str("mode", g.mode).num("threads", g.threads).boolean("ok", g.ok).num("gflops", g.gflops).num("speedup", g.speedup).num("efficiency", g.efficiency).num("vs_blas", g.vs_blas).end_object();
+            j.end_array();
+            j.str("parallel_backend", tensorf::parallel::ParallelConfig::backend_name());
+        }
+        if (p.have_storage_io) j.begin_object("storage_io").num("seq_write_mbps", p.storage_io.seq_write_mbps).num("seq_read_mbps", p.storage_io.seq_read_mbps).boolean("read_cache_possible", p.storage_io.read_cache_possible).end_object();
         if (p.have_probe) wl::to_json(j, p.probe);
         if (p.have_memory) mem::to_json(j, p.memory);
         j.end_object();

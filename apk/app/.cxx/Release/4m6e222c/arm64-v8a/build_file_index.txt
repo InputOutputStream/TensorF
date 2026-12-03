@@ -1,0 +1,2 @@
+/home/thot/Tensor_Flow_Project/TensorF/CMakeLists.txt
+/home/thot/Tensor_Flow_Project/TensorF/apk/app/src/main/cpp/CMakeLists.txt

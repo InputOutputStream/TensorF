@@ -15,6 +15,7 @@
  * /proc or /sys; that belongs to the platform adapters in DeviceFingerprint.hpp.
  */
 
+#include "tools/ThermalDefaults.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -358,7 +359,7 @@ private:
 // ─── Thermal limits (tunable) ────────────────────────────────────────────────
 // The guard stops a run when the hottest CPU-like sensor reaches `cpu_c`, the battery reaches `battery_c`, or the
 // hottest sensor rose `rise_c` above where the run started. The built-in numbers are conservative phone values; a
-// laptop that idles at 45 C needs more. Set them, highest priority first:
+// laptop that idles at 45 C needs more (host builds already default to 85 C / +30 C). Set them, highest priority first:
 //   1. code:        SuiteConfig::stop_cpu_c / stop_battery_c / max_rise_c, or ProfileOptions::thermal
 //   2. command line: --max-temp=65   --max-battery-temp=45   --max-rise=15      (parse_thermal_args, below)
 //   3. environment:  TENSORF_MAX_TEMP_C, TENSORF_MAX_BATTERY_TEMP_C, TENSORF_MAX_RISE_C
@@ -366,10 +367,11 @@ private:
 //   --thermal-guard=off  (same as --no-thermal-guard)   --thermal-guard=on     TENSORF_THERMAL_GUARD=off|on
 // With the guard ON (the default) a hot device stops a profile and tests that need a live measurement are SKIPPED
 // (counted and listed in the test summary). With it OFF nothing is stopped for heat: results may be thermally throttled.
+// Defaults are per platform (phone 60 C / +10 C, host 85 C / +30 C): see tools/ThermalDefaults.hpp.
 struct ThermalLimits {
-    double cpu_c     = 60.0;     // hottest non-battery zone
-    double battery_c = 60.0;     // battery temperature while discharging
-    double rise_c    = 10.0;      // rise from the start-of-run temperature
+    double cpu_c     = TENSORF_THERMAL_DEF_CPU_C;   // hottest non-battery zone
+    double battery_c = 60.0;                        // battery temperature while discharging
+    double rise_c    = TENSORF_THERMAL_DEF_RISE_C;  // rise from the start-of-run temperature
 };
 
 namespace detail_thermal {

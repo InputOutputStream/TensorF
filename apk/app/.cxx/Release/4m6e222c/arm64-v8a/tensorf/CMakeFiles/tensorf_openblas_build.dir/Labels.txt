@@ -1,0 +1,13 @@
+# Target labels
+ tensorf_openblas_build
+# Source files and their labels
+/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/tensorf/CMakeFiles/tensorf_openblas_build
+/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/tensorf/CMakeFiles/tensorf_openblas_build.rule
+/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/tensorf/CMakeFiles/tensorf_openblas_build-complete.rule
+/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/openblas-arm64-v8a/src/tensorf_openblas_build-stamp/tensorf_openblas_build-build.rule
+/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/openblas-arm64-v8a/src/tensorf_openblas_build-stamp/tensorf_openblas_build-configure.rule
+/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/openblas-arm64-v8a/src/tensorf_openblas_build-stamp/tensorf_openblas_build-download.rule
+/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/openblas-arm64-v8a/src/tensorf_openblas_build-stamp/tensorf_openblas_build-install.rule
+/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/openblas-arm64-v8a/src/tensorf_openblas_build-stamp/tensorf_openblas_build-mkdir.rule
+/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/openblas-arm64-v8a/src/tensorf_openblas_build-stamp/tensorf_openblas_build-patch.rule
+/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/openblas-arm64-v8a/src/tensorf_openblas_build-stamp/tensorf_openblas_build-update.rule

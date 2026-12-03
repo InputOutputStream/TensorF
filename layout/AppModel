@@ -1,0 +1,23 @@
+             ANDROID APPLICATION
+                     |
+              Kotlin / Java
+                     |
+              Application API
+                     |
+              JNI Interface
+                     |
+              C/C++ Compute Engine
+                     |
+          +----------+----------+
+          |          |          |
+        CPU         GPU        NPU
+          |          |          |
+       OpenMP     Vulkan    NN Runtime
+          |          |          |
+          +----------+----------+
+                     |
+              Android Drivers
+                     |
+                Linux Kernel
+                     |
+                  Hardware

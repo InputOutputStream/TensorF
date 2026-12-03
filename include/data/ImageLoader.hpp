@@ -335,7 +335,7 @@ public:
         int actual_c = (desired == 0) ? c : desired;
         int fh = (target_h > 0) ? target_h : h;
         int fw = (target_w > 0) ? target_w : w;
-        return { fh, fw, actual_c };
+        return { static_cast<size_t>(fh), static_cast<size_t>(fw), static_cast<size_t>(actual_c) };
     }
 };
 

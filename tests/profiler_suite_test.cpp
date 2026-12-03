@@ -55,14 +55,14 @@ static void test_hot_device() {
     SECTION("hot device: the profile stops cleanly and says why");
     FakeRoot fx; fx.thermal("cpu-0-0", 62000);
     ProfileOptions o; o.sysroot = fx.root(); o.total_budget_s = 30;
-    o.thermal = ThermalLimits{};                    // the fixture reads 62 C: use the built-in limits, not --max-temp
+    o.thermal = ThermalLimits{}; o.thermal.cpu_c = 60.0;   // the fixture reads 62 C: explicit limit, independent of the platform default
     Stopwatch sw;
     Profile p = ProfilerSuite().run(o);
     CHECK(sw.elapsed() < 5.0);                                                      // nothing heavy ran
     CHECK(p.stopped_reason.find("thermal") != std::string::npos);
     CHECK(!p.have_capability && !p.have_probe && !p.have_memory);
     CHECK(p.calibration() == nullptr);
-    CHECK(p.stages.size() == 4);
+    CHECK(p.stages.size() == 5);   // device, memory, capability, parallel_scaling, validation
     CHECK(p.stage("device") && p.stage("device")->status == "ok");
     CHECK(p.stage("capability") && p.stage("capability")->status == "stopped");     // a guard stop is not a failure
     CHECK(p.stage("validation") && p.stage("validation")->status == "skipped");
@@ -112,9 +112,9 @@ static void test_full_live(bool quick) {
 
     CHECK(wall < o.total_budget_s + 3.0);                                           // one budget for everything
     CHECK(p.total_seconds <= wall + 0.01);
-    CHECK(p.stages.size() == 4);
-    const char* order[] = {"device", "memory", "capability", "validation"};   // memory runs before the heavy stages (heap pollution)
-    for (size_t i = 0; i < 4 && i < p.stages.size(); ++i) CHECK(p.stages[i].name == order[i]);
+    CHECK(p.stages.size() == 5);   // device, memory, capability, parallel_scaling, validation
+    const char* order[] = {"device", "memory", "capability", "parallel_scaling", "validation"};   // memory runs before the heavy stages (heap pollution)
+    for (size_t i = 0; i < 5 && i < p.stages.size(); ++i) CHECK(p.stages[i].name == order[i]);
     double sum = 0; for (const auto& s : p.stages) sum += s.seconds;
     CHECK(sum <= p.total_seconds + 0.05);                                           // stage times account for the total
     CHECK(p.stage("device")->status == "ok");
@@ -140,7 +140,10 @@ static void test_full_live(bool quick) {
     CHECK(j.size() > 2500);
 }
 
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
 int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     tensorf::profile::parse_thermal_args(argc, argv);   // --max-temp=65 etc. apply to the live runs only
     const bool quick = argc > 1 && std::strcmp(argv[1], "--quick") == 0;
     test_hot_device();

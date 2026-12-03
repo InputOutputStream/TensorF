@@ -347,7 +347,10 @@ static void test_scalar_traits() {
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     test_G1_guard_and_includes();
     test_G2_zero_division();
     test_G3_size_mismatch();

@@ -20,7 +20,10 @@ static Graph<double> rgraph(size_t N, size_t F, size_t deg, unsigned seed) {
     return g;
 }
 
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     const size_t N = 40, F = 5, H = 4;
     auto g = rgraph(N, F, 6, 11);
     auto A = mean_adjacency<double>(g);

@@ -26,7 +26,7 @@ class TransposeOperation : public Operation<T>
     Tensor_t<T> forward() override; 
     Tensor_t<T> forward(std::initializer_list<size_t> inperm);
     Tensor_t<T> forward(shape_t inperm);
-    void zero_grad();
+    void zero_grad() override;
     void reset_graph() override;
     void to_string() override{
         std::cout << "Transpose Operation \n";

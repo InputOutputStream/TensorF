@@ -190,7 +190,7 @@ inline LevelPlan plan_levels(uint64_t l1, uint64_t l2, uint64_t l3, size_t max_b
 inline std::string thermal_verdict(const ThermalProbe::Reading& now, double start_hottest_c, bool charging, const SuiteConfig& c) {
     if (!now.ok) return "";
     if (std::isfinite(now.max_cpu_like_c) && now.max_cpu_like_c >= c.stop_cpu_c) {
-        char b[96]; std::snprintf(b, sizeof b, "thermal: zone %.1f C >= %.1f C limit", now.max_cpu_like_c, c.stop_cpu_c); return b;
+        char b[160]; std::snprintf(b, sizeof b, "thermal: zone %s %.1f C >= %.1f C limit", now.max_zone.empty() ? "?" : now.max_zone.c_str(), now.max_cpu_like_c, c.stop_cpu_c); return b;
     }
     const double bat_limit = c.stop_battery_c - (charging ? c.charging_margin_c : 0.0);
     if (std::isfinite(now.battery_c) && now.battery_c >= bat_limit) {

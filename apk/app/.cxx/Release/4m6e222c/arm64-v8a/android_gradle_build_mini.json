@@ -1,0 +1,165 @@
+{
+  "buildFiles": [
+    "/home/thot/Tensor_Flow_Project/TensorF/CMakeLists.txt",
+    "/home/thot/Tensor_Flow_Project/TensorF/apk/app/src/main/cpp/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/home/thot/Android/Sdk/cmake/3.22.1/bin/ninja",
+      "-C",
+      "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/home/thot/Android/Sdk/cmake/3.22.1/bin/ninja",
+    "-C",
+    "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "profiler_algorithm_factory_test::@15017c474f41ba9a8269": {
+      "artifactName": "profiler_algorithm_factory_test",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/profiler_algorithm_factory_test",
+      "runtimeFiles": []
+    },
+    "profiler_capability_test::@15017c474f41ba9a8269": {
+      "artifactName": "profiler_capability_test",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/profiler_capability_test",
+      "runtimeFiles": []
+    },
+    "profiler_parallel_gemm_test::@15017c474f41ba9a8269": {
+      "artifactName": "profiler_parallel_gemm_test",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/profiler_parallel_gemm_test",
+      "runtimeFiles": []
+    },
+    "config_test::@15017c474f41ba9a8269": {
+      "artifactName": "config_test",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/config_test",
+      "runtimeFiles": []
+    },
+    "fed_mobile_sim::@15017c474f41ba9a8269": {
+      "artifactName": "fed_mobile_sim",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/fed_mobile_sim",
+      "runtimeFiles": []
+    },
+    "profiler_workload_test::@15017c474f41ba9a8269": {
+      "artifactName": "profiler_workload_test",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/profiler_workload_test",
+      "runtimeFiles": []
+    },
+    "score_card_test::@15017c474f41ba9a8269": {
+      "artifactName": "score_card_test",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/score_card_test",
+      "runtimeFiles": []
+    },
+    "fed_gcn_baseline::@15017c474f41ba9a8269": {
+      "artifactName": "fed_gcn_baseline",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/fed_gcn_baseline",
+      "runtimeFiles": []
+    },
+    "tfprofile::@6890427a1f51a3e7e1df": {
+      "artifactName": "tfprofile",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/build/intermediates/cxx/Release/4m6e222c/obj/arm64-v8a/libtfprofile.so",
+      "runtimeFiles": []
+    },
+    "tensorf_openblas_build::@15017c474f41ba9a8269": {
+      "artifactName": "tensorf_openblas_build",
+      "abi": "arm64-v8a",
+      "runtimeFiles": []
+    },
+    "profiler_memory_test::@15017c474f41ba9a8269": {
+      "artifactName": "profiler_memory_test",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/profiler_memory_test",
+      "runtimeFiles": []
+    },
+    "spmmtest::@15017c474f41ba9a8269": {
+      "artifactName": "spmmtest",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/spmmtest",
+      "runtimeFiles": []
+    },
+    "parallel_test::@15017c474f41ba9a8269": {
+      "artifactName": "parallel_test",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/parallel_test",
+      "runtimeFiles": []
+    },
+    "gcntest::@15017c474f41ba9a8269": {
+      "artifactName": "gcntest",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/gcntest",
+      "runtimeFiles": []
+    },
+    "coratrain::@15017c474f41ba9a8269": {
+      "artifactName": "coratrain",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/coratrain",
+      "runtimeFiles": []
+    },
+    "gemm_parallel_test::@15017c474f41ba9a8269": {
+      "artifactName": "gemm_parallel_test",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/gemm_parallel_test",
+      "runtimeFiles": []
+    },
+    "profiler_memory_runtime_test::@15017c474f41ba9a8269": {
+      "artifactName": "profiler_memory_runtime_test",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/profiler_memory_runtime_test",
+      "runtimeFiles": []
+    },
+    "profiler_android_test::@15017c474f41ba9a8269": {
+      "artifactName": "profiler_android_test",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/profiler_android_test",
+      "runtimeFiles": []
+    },
+    "blas_check::@15017c474f41ba9a8269": {
+      "artifactName": "blas_check",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/blas_check",
+      "runtimeFiles": []
+    },
+    "fed_partition_bench::@15017c474f41ba9a8269": {
+      "artifactName": "fed_partition_bench",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/fed_partition_bench",
+      "runtimeFiles": []
+    },
+    "profiler_memory_nohook_test::@15017c474f41ba9a8269": {
+      "artifactName": "profiler_memory_nohook_test",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/profiler_memory_nohook_test",
+      "runtimeFiles": []
+    },
+    "basic_tests::@15017c474f41ba9a8269": {
+      "artifactName": "basic_tests",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/basic_tests",
+      "runtimeFiles": []
+    },
+    "profiler_probe_test::@15017c474f41ba9a8269": {
+      "artifactName": "profiler_probe_test",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/profiler_probe_test",
+      "runtimeFiles": []
+    },
+    "fed_task_test::@15017c474f41ba9a8269": {
+      "artifactName": "fed_task_test",
+      "abi": "arm64-v8a",
+      "output": "/home/thot/Tensor_Flow_Project/TensorF/apk/app/.cxx/Release/4m6e222c/arm64-v8a/bin/fed_task_test",
+      "runtimeFiles": []
+    }
+  }
+}

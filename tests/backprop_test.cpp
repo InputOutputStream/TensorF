@@ -14,7 +14,10 @@ static bool near(D a, D b, D tol = 1e-9) { return std::fabs(a - b) <= tol * (1 +
 static Tensor_t<D> sc(D v) { return make_tensor<D>(Matrix<D>(std::vector<D>{v}, shape_t{1})); }
 static Tensor_t<D> mat(std::vector<D> v, shape_t s) { return make_tensor<D>(Matrix<D>(v, s)); }
 
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     // 1. diamond chain: y = y*a + y*b (a+b = 1) 60 times. A per-path walk needs 2^60 visits.
     {
         auto t0 = std::chrono::steady_clock::now();

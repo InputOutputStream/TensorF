@@ -429,7 +429,10 @@ static void test_training_loop() {
     CHECK(losses.back() < losses.front(), "training loop reduces the loss (%g -> %g)", losses.front(), losses.back());
 }
 
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     test_binary<float>("f32", true);
     test_binary<double>("f64", true);
     test_binary<int32_t>("i32", false);

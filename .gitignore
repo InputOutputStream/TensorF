@@ -57,6 +57,7 @@ MNIST_CSV/**
 *.hge
 *.gguf
 *.tnsf
+
 SLM/*.gguf.1
 SLM/*.gguf
 SLM/.cache
@@ -74,6 +75,7 @@ SLM/transformer-gpt-numpy
 
 build-android-arm64-v8a/
 .vscode/
+
 # Data & models
 checkpoints/
 Datasets/
@@ -84,3 +86,14 @@ SLM/bin/
 build-android-*/
 bin/
 build-android-*/
+TestLogs/
+apk/.cxx/
+apk/app/build/
+apk/local.properties
+bin/
+build-android-*/
+apk/.gradle/
+screencaptures/
+
+COMMIT_MSG.txt
+profiles.sqlite

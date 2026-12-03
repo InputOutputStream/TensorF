@@ -506,7 +506,7 @@ class Tensor : public std::enable_shared_from_this<Tensor<T>>
         return make_tensor<T>(Matrix<T>::eye(shape));
     }
 
-    Tensor_t<T> maximum(int value)
+    Tensor_t<T> maximum(T value)
     {
         return make_tensor<T>(this->val.maximum(value));
     }

@@ -43,7 +43,10 @@ static void row(const char* name, size_t n, double sec, double bytes_per_elem) {
 static Matrix<float> rnd(size_t r, size_t c) { return Matrix<float>::randu(-0.5f, 0.5f, {r, c}); }
 static Matrix<float> rnd1(size_t n) { return Matrix<float>::randu(-0.5f, 0.5f, {n}); }
 
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
 int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     for (int i = 1; i < argc; ++i) if (!std::strcmp(argv[i], "--csv")) g_csv = true;
     if (!g_csv) std::printf("BLAS backend: %s\n", tensorf::blas::backend());
 

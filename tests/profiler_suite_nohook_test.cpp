@@ -15,7 +15,10 @@ using namespace tensorf::profile;
 static int g_checks = 0, g_failed = 0;
 #define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_failed; std::printf("  FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); } } while (0)
 
-int main() {
+#include "tools/RuntimeConfig.hpp"   // central config: --print-config, --help-config, tensorf.toml, TENSORF_* (docs/CONFIG.md)
+int main(int argc, char** argv) {
+    tensorf::config::init(argc, argv);
+
     std::printf("TensorF profiler suite: no allocation hook\n");
     ProfileOptions o; o.run_probe = false; o.capability_budget_s = 14; o.total_budget_s = 25;
     Profile p = ProfilerSuite().run(o);
